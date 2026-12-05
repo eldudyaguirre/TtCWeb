@@ -22043,3 +22043,30 @@ def admin_enviar_declaraciones_correo(request, ruc, tipo):
         'archivos': [item['nombre'] for item in seleccionados],
         'tamano_mb': round(total_bytes / (1024 * 1024), 2),
     })
+
+
+@admin_required
+def admin_decimo_tercero(request, ruc):
+    """Muestra la pantalla de gestión anual del décimo tercero.
+
+    En esta primera etapa se integra la interfaz. La conexión IESS, el
+    procesamiento del CSV y la carga documental se habilitarán posteriormente.
+    """
+    cliente = get_object_or_404(Cliente, pk=ruc)
+    anio_actual = timezone.localdate().year
+    anio_anterior = anio_actual - 1
+    anios_formulario = list(range(anio_actual - 5, anio_actual + 2))
+    try:
+        anio_seleccionado = int(request.GET.get('anio', anio_actual))
+    except (TypeError, ValueError):
+        anio_seleccionado = anio_actual
+    if anio_seleccionado not in anios_formulario:
+        anio_seleccionado = anio_actual
+    return render(request, 'admin/decimo_tercero.html', {
+        'cliente': cliente,
+        'db_name': str(cliente.ruccedcli).strip(),
+        'anio_actual': anio_seleccionado,
+        'anio_anterior': anio_seleccionado - 1,
+        'anios_formulario': anios_formulario,
+        'registros': [],
+    })
