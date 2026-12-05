@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "TotalCounts - Ingreso SRI e IESS",
-  "version": "1.2.5",
-  "description": "Abre los portales SRI e IESS y rellena las credenciales del cliente seleccionado.",
+  "version": "1.2.6",
+  "description": "Abre los portales SRI e IESS, rellena las credenciales y automatiza la selección inicial de sucursal IESS.",
   "permissions": [
     "tabs",
     "storage"
