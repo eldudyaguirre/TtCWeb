@@ -53,6 +53,59 @@
     return true;
   }
 
+  // Después del login, el IESS puede mostrar "Escoja una Sucursal".
+  // La primera fila se identifica por el ID estable generado por RichFaces.
+  // Se conserva la sesión JSF y se pulsa el submit real del formulario.
+  function continueFromBranchSelection() {
+    if (document.documentElement.dataset.ttcIessBranchStatus) return;
+
+    let attempts = 0;
+    const timer = setInterval(() => {
+      attempts += 1;
+
+      const form = document.getElementById("frmSucursalIni");
+      const firstRow = document.querySelector(
+        '[id="frmSucursalIni:sucursalList:n:0"]'
+      );
+
+      if (!form || !firstRow) {
+        if (attempts >= 60) {
+          clearInterval(timer);
+          document.documentElement.dataset.ttcIessBranchStatus = "branch-screen-not-found";
+        }
+        return;
+      }
+
+      const selected = firstRow.classList.contains("rich-sdt-row-selected");
+      if (!selected) {
+        if (!firstRow.dataset.ttcSelectionRequested) {
+          firstRow.dataset.ttcSelectionRequested = "1";
+          firstRow.click();
+        }
+        return;
+      }
+
+      const continuar = form.querySelector(
+        'input[type="submit"][name="frmSucursalIni:j_id47"]'
+      );
+      if (!continuar || continuar.disabled) {
+        if (attempts >= 60) {
+          clearInterval(timer);
+          document.documentElement.dataset.ttcIessBranchStatus = "continue-button-not-found";
+        }
+        return;
+      }
+
+      clearInterval(timer);
+      document.documentElement.dataset.ttcIessBranchStatus = "submitting";
+      continuar.click();
+    }, 500);
+  }
+
+  // En la pantalla de login no existe el formulario de sucursal.
+  // Tras autenticarse, el nuevo documento vuelve a ejecutar este script.
+  continueFromBranchSelection();
+
   chrome.runtime.onMessage.addListener(message => {
     if (message?.type !== "TTCWEB_FILL_IESS_CREDENTIALS") return;
     const credentials = { usuario: String(message.usuario || ""), clave: String(message.clave || "") };
