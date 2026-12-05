@@ -107,6 +107,7 @@ urlpatterns = [
     path('totalcounts/clientes/<str:ruc>/documentacion/ats/ver/<str:nombre>/', admin_views.admin_ats_ver, name='admin_ats_ver'),
     path('totalcounts/clientes/<str:ruc>/documentacion/ats/eliminar/<str:nombre>/', admin_views.admin_ats_eliminar, name='admin_ats_eliminar'),
     path('totalcounts/clientes/<str:ruc>/laboral/', admin_views.admin_laboral, name='admin_laboral'),
+    path('totalcounts/clientes/<str:ruc>/laboral/xiii/', admin_views.admin_decimo_tercero, name='admin_decimo_tercero'),
     path('totalcounts/clientes/<str:ruc>/laboral/trabajadores/', admin_views.admin_trabajadores, name='admin_trabajadores'),
     path('totalcounts/clientes/<str:ruc>/laboral/trabajadores/excel/', admin_views.admin_trabajadores_excel, name='admin_trabajadores_excel'),
     path('totalcounts/clientes/<str:ruc>/laboral/trabajadores/pdf/', admin_trabajadores_pdf, name='admin_trabajadores_pdf'),
