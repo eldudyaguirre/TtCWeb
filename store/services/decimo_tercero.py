@@ -1,0 +1,251 @@
+"""Procesamiento del Décimo Tercero a partir de los reportes del IESS."""
+from collections import defaultdict
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from io import BytesIO
+from pathlib import Path
+import csv
+import re
+
+from openpyxl import load_workbook
+
+CSV_HEADERS = [
+    "Cédula (Ejm.:0502366503)",
+    "Nombres",
+    "Apellidos",
+    "Genero (Masculino=M ó Femenino=F)",
+    "Ocupación",
+    "Total_ganado (Ejm.:1000.56)",
+    "Días laborados (360 días equivalen a un año)",
+    "Tipo de Deposito(Pago Directo=P,Acreditación en Cuenta=A,Retencion Pago Directo=RP,Retencion Acreditación en Cuenta=RA)",
+    "Solo si el trabajador posee JORNADA PARCIAL PERMANENTE ponga una X",
+    "DETERMINE EN HORAS LA JORNADA PARCIAL PERMANENTE SEMANAL ESTIPULADO EN EL CONTRATO",
+    "Solo si su trabajador posee algun tipo de discapacidad ponga una X",
+    "Ingrese el valor retenido",
+    "SOLO SI SU TRABAJADOR MENSUALIZA EL PAGO DE LA DECIMOTERCERA REMUNERACIÓN PONGA UNA X",
+]
+JORNADA_PARCIAL = "16-CTTO TIEMPO Y/O JORNADA PARCIAL"
+
+
+def _open_workbook(upload):
+    name = (getattr(upload, "name", "") or "").lower()
+    content = upload.read()
+    upload.seek(0)
+    if name.endswith(".xlsx") or content[:2] == b"PK":
+        wb = load_workbook(BytesIO(content), data_only=True, read_only=True)
+        return wb
+    if name.endswith(".xls") or content[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
+        try:
+            import xlrd
+        except ImportError as exc:
+            raise ValueError("Para leer archivos .xls instala la dependencia xlrd. También puedes guardar el archivo como .xlsx.") from exc
+        book = xlrd.open_workbook(file_contents=content)
+        return _XlsBookAdapter(book)
+    raise ValueError("Formato no válido. Sube un archivo Excel .xls o .xlsx.")
+
+
+class _XlsSheetAdapter:
+    def __init__(self, sheet):
+        self.sheet = sheet
+        self.title = sheet.name
+        self.max_row = sheet.nrows
+        self.max_column = sheet.ncols
+
+    def iter_rows(self, min_row=1, values_only=True):
+        for row_idx in range(min_row - 1, self.max_row):
+            yield tuple(self.sheet.cell_value(row_idx, col) for col in range(self.max_column))
+
+
+class _XlsBookAdapter:
+    def __init__(self, book):
+        self.sheets = [_XlsSheetAdapter(book.sheet_by_index(i)) for i in range(book.nsheets)]
+
+    @property
+    def active(self):
+        return self.sheets[0]
+
+    def close(self):
+        pass
+
+
+def _text(value):
+    if value is None:
+        return ""
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    return str(value).strip()
+
+
+def _decimal(value, label):
+    if value in (None, ""):
+        return Decimal("0")
+    if isinstance(value, str):
+        value = value.strip().replace(",", ".")
+    try:
+        return Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        raise ValueError(f"Valor numérico inválido en {label}: {value!r}")
+
+
+def _header_map(rows, required, file_label):
+    for row_index, row in enumerate(rows):
+        headers = [_text(value).casefold() for value in row]
+        if all(any(req.casefold() == header for header in headers) for req in required):
+            return row_index, {header: idx for idx, header in enumerate(headers) if header}
+    raise ValueError(f"No se reconocieron las columnas del archivo {file_label}.")
+
+
+def _get(row, mapping, name):
+    idx = mapping.get(name.casefold())
+    return row[idx] if idx is not None and idx < len(row) else None
+
+
+def _cedula(value):
+    value = _text(value)
+    if value.endswith(".0"):
+        value = value[:-2]
+    return value
+
+
+def _period(value):
+    text = _text(value)
+    match = re.fullmatch(r"(\d{4})-(\d{1,2})", text)
+    if not match:
+        return None
+    year, month = int(match.group(1)), int(match.group(2))
+    return (year, month) if 1 <= month <= 12 else None
+
+
+def _split_person_name(full_name):
+    """Los reportes IESS muestran apellidos antes de nombres; el ejemplo oficial usa dos nombres."""
+    parts = _text(full_name).split()
+    if len(parts) < 3:
+        return (" ".join(parts), "")
+    return " ".join(parts[-2:]), " ".join(parts[:-2])
+
+
+def _truthy(value):
+    if isinstance(value, bool):
+        return value
+    return _text(value).upper() in {"1", "S", "SI", "SÍ", "X", "TRUE", "T", "YES"}
+
+
+def _sex(value):
+    value = _text(value).upper()
+    if value in {"M", "MASCULINO", "HOMBRE"}:
+        return "M"
+    if value in {"F", "FEMENINO", "MUJER"}:
+        return "F"
+    return ""
+
+
+def _read_rows(upload, required, file_label):
+    wb = _open_workbook(upload)
+    try:
+        sheet = wb.active
+        rows = list(sheet.iter_rows(min_row=1, values_only=True))
+    finally:
+        wb.close()
+    header_index, mapping = _header_map(rows, required, file_label)
+    return rows[header_index + 1:], mapping
+
+
+def procesar_archivos_iess(rol_upload, consolidado_upload, anio, datos_trabajadores):
+    """Cruza rol actual y consolidado por cédula y prepara filas del CSV oficial."""
+    anio = int(anio)
+    inicio = (anio - 1, 12)
+    fin = (anio, 11)
+
+    rol_rows, rol_map = _read_rows(
+        rol_upload,
+        ["Nombre", "Cédula", "Actividad Sectorial", "Relación de Trabajo", "Forma Pago"],
+        "rol actual",
+    )
+    cons_rows, cons_map = _read_rows(
+        consolidado_upload,
+        ["Periodo", "Cédula", "Sueldo", "Días"],
+        "consolidado de planillas",
+    )
+
+    consolidado = defaultdict(dict)
+    for row in cons_rows:
+        cedula = _cedula(_get(row, cons_map, "Cédula"))
+        periodo = _period(_get(row, cons_map, "Periodo"))
+        if not cedula or periodo is None or not (inicio <= periodo <= fin):
+            continue
+        sueldo = _decimal(_get(row, cons_map, "Sueldo"), "Sueldo")
+        dias = _decimal(_get(row, cons_map, "Días"), "Días")
+        if periodo in consolidado[cedula]:
+            raise ValueError(f"El consolidado contiene más de un registro para la cédula {cedula} en {periodo[0]}-{periodo[1]:02d}.")
+        consolidado[cedula][periodo] = {"sueldo": sueldo, "dias": dias}
+
+    filas = []
+    excluidos = []
+    vistos = set()
+    errores = []
+
+    for row in rol_rows:
+        cedula = _cedula(_get(row, rol_map, "Cédula"))
+        nombre = _text(_get(row, rol_map, "Nombre"))
+        if not cedula or not nombre:
+            continue
+        if cedula in vistos:
+            errores.append(f"La cédula {cedula} aparece más de una vez en el rol actual.")
+            continue
+        vistos.add(cedula)
+
+        meses = consolidado.get(cedula, {})
+        if not meses:
+            excluidos.append({"cedula": cedula, "nombre": nombre, "motivo": "Sin registros en el consolidado de planillas IESS"})
+            continue
+
+        info = datos_trabajadores.get(cedula, {})
+        sexo = _sex(info.get("sexo"))
+        if not sexo:
+            errores.append(f"{cedula} — {nombre}: falta registrar el sexo en la ficha del trabajador.")
+            continue
+
+        nombres, apellidos = _split_person_name(nombre)
+        ocupacion = _text(_get(row, rol_map, "Actividad Sectorial"))
+        relacion = _text(_get(row, rol_map, "Relación de Trabajo")).upper()
+        deposito = _text(_get(row, rol_map, "Forma Pago")).upper() or "P"
+        if deposito not in {"P", "A", "RP", "RA"}:
+            errores.append(f"{cedula} — {nombre}: forma de pago IESS no reconocida ({deposito}).")
+            continue
+
+        total_ganado = sum((item["sueldo"] for item in meses.values()), Decimal("0"))
+        dias_periodo = sum((item["dias"] for item in meses.values()), Decimal("0"))
+        dias_laborados = len(meses) * 30
+        es_parcial = JORNADA_PARCIAL in relacion
+        horas = ""
+        marca_parcial = ""
+        if es_parcial:
+            promedio_dias = dias_periodo / Decimal(len(meses))
+            horas = int((promedio_dias * Decimal(40) / Decimal(30)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+            marca_parcial = "X"
+
+        filas.append([
+            cedula, nombres, apellidos, sexo, ocupacion,
+            f"{total_ganado:.2f}".rstrip("0").rstrip("."),
+            str(dias_laborados), deposito, marca_parcial, str(horas) if horas != "" else "",
+            "", "", "X" if _truthy(info.get("xiii")) else "",
+        ])
+
+    if errores:
+        raise ValueError("No se generó el CSV. Corrige estos datos y vuelve a procesar:\n- " + "\n- ".join(errores))
+
+    return {
+        "headers": CSV_HEADERS,
+        "filas": filas,
+        "excluidos": excluidos,
+        "incluidos": len(filas),
+        "periodos": f"Diciembre {anio - 1} a noviembre {anio}",
+    }
+
+
+def generar_csv(resultado):
+    from io import StringIO
+    buffer = StringIO(newline="")
+    writer = csv.writer(buffer, delimiter=";", lineterminator="\r\n")
+    writer.writerow(resultado["headers"])
+    writer.writerows(resultado["filas"])
+    return ("\ufeff" + buffer.getvalue()).encode("utf-8-sig")
