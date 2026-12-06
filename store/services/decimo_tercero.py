@@ -149,6 +149,22 @@ def _read_rows(upload, required, file_label):
     return rows[header_index + 1:], mapping
 
 
+def obtener_cedulas_rol(rol_upload):
+    """Extrae las cédulas del rol para consultar sexo y mensualización en la ficha."""
+    rows, mapping = _read_rows(
+        rol_upload,
+        ["Nombre", "Cédula", "Actividad Sectorial", "Relación de Trabajo", "Forma Pago"],
+        "rol actual",
+    )
+    cedulas = []
+    for row in rows:
+        cedula = _cedula(_get(row, mapping, "Cédula"))
+        if cedula and cedula not in cedulas:
+            cedulas.append(cedula)
+    rol_upload.seek(0)
+    return cedulas
+
+
 def procesar_archivos_iess(rol_upload, consolidado_upload, anio, datos_trabajadores):
     """Cruza rol actual y consolidado por cédula y prepara filas del CSV oficial."""
     anio = int(anio)
@@ -248,4 +264,4 @@ def generar_csv(resultado):
     writer = csv.writer(buffer, delimiter=";", lineterminator="\r\n")
     writer.writerow(resultado["headers"])
     writer.writerows(resultado["filas"])
-    return ("\ufeff" + buffer.getvalue()).encode("utf-8-sig")
+    return buffer.getvalue().encode("utf-8-sig")
