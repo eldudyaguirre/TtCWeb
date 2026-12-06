@@ -22081,13 +22081,13 @@ def admin_decimo_tercero(request, ruc):
                 if cedulas:
                     with _cliente_db(cliente).cursor() as cursor:
                         cursor.execute(
-                            f"""SELECT TRIM(cedula::text), sexo, xiii
+                            f"""SELECT TRIM(cedula::text), sexo
                                 FROM trabajadores
                                 WHERE TRIM(cedula::text) IN ({marcadores})""",
                             cedulas,
                         )
                         datos_trabajadores = {
-                            str(row[0]).strip(): {'sexo': row[1], 'xiii': row[2]}
+                            str(row[0]).strip(): {'sexo': row[1]}
                             for row in cursor.fetchall()
                         }
 
@@ -22130,7 +22130,7 @@ def admin_decimo_tercero(request, ruc):
                 if excluidos:
                     messages.warning(
                         request,
-                        f"{len(excluidos)} trabajador(es) excluidos por no tener registros en el consolidado IESS."
+                        f"{len(excluidos)} trabajador(es) excluidos por las validaciones del proceso (propietario del RUC o sin registros en el consolidado)."
                     )
                 messages.success(request, exito_xiii)
                 return redirect(f"{request.path}?anio={anio_seleccionado}")
