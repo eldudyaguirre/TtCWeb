@@ -37,6 +37,7 @@ class Migration(migrations.Migration):
                     on_delete=django.db.models.deletion.PROTECT,
                     related_name="iess_decimo_tercero_jobs",
                     to="store.cliente",
+                    to_field="ruccedcli",
                 )),
             ],
             options={
