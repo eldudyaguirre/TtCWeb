@@ -22152,7 +22152,6 @@ def admin_decimo_tercero(request, ruc):
         'error_xiii': error_xiii,
         'exito_xiii': exito_xiii,
         'csv_disponible': (carpeta / f'decimo_tercero_{anio_seleccionado}.csv').exists(),
-        'mensajes': messages.get_messages(request),
     })
 
 
