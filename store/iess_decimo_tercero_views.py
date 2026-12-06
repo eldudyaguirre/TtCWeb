@@ -1,0 +1,45 @@
+from django.contrib import messages
+from django.shortcuts import get_object_or_404, redirect
+from django.views.decorators.http import require_POST
+
+from .models import Cliente
+from .models.iess_decimo_tercero_job import IessDecimoTerceroJob
+
+
+@require_POST
+def iniciar_consulta(request, ruc):
+    if not request.session.get("admin_portal"):
+        return redirect("admin_login")
+
+    cliente = get_object_or_404(Cliente, pk=ruc)
+    if not str(cliente.cediess or "").strip() or not str(cliente.claveiess or "").strip():
+        messages.error(request, "El cliente no tiene usuario y clave IESS completos en su ficha.")
+        return redirect("admin_decimo_tercero", ruc=ruc)
+
+    try:
+        anio = int(request.POST.get("anio", ""))
+    except (TypeError, ValueError):
+        anio = 0
+
+    from django.utils import timezone
+    anio_actual = timezone.localdate().year
+    if not anio_actual - 5 <= anio <= anio_actual + 1:
+        messages.error(request, "Selecciona un año válido para el Décimo Tercero.")
+        return redirect("admin_decimo_tercero", ruc=ruc)
+
+    activo = IessDecimoTerceroJob.objects.filter(
+        cliente=cliente,
+        anio=anio,
+        estado__in=[IessDecimoTerceroJob.Estado.PENDIENTE, IessDecimoTerceroJob.Estado.PROCESANDO],
+    ).exists()
+    if activo:
+        messages.warning(request, f"Ya existe una consulta IESS pendiente o en proceso para {anio}.")
+        return redirect(f"/totalcounts/clientes/{ruc}/laboral/xiii/?anio={anio}")
+
+    IessDecimoTerceroJob.objects.create(
+        cliente=cliente,
+        anio=anio,
+        mensaje="Consulta encolada; esperando al IESS Décimo Tercero Worker.",
+    )
+    messages.success(request, f"Consulta IESS del Décimo Tercero para {anio} agregada a la cola.")
+    return redirect(f"/totalcounts/clientes/{ruc}/laboral/xiii/?anio={anio}")
