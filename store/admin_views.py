@@ -22061,10 +22061,16 @@ def admin_decimo_tercero(request, ruc):
     if anio_seleccionado not in anios_formulario:
         anio_seleccionado = anio_actual
 
+    from .models.iess_decimo_tercero_job import IessDecimoTerceroJob
+    iess_job = IessDecimoTerceroJob.objects.filter(
+        cliente=cliente, anio=anio_seleccionado
+    ).first()
+
     error_xiii = ''
     exito_xiii = ''
     excluidos = []
-    if request.method == 'POST':
+    if request.method == 'POST' and request.POST.get('accion') == 'procesar_archivos':
+
         rol = request.FILES.get('rol_iess')
         consolidado = request.FILES.get('consolidado_iess')
         if not rol or not consolidado:
@@ -22161,6 +22167,8 @@ def admin_decimo_tercero(request, ruc):
         'exito_xiii': exito_xiii,
         'csv_disponible': (carpeta / f'decimo_tercero_{anio_seleccionado}.csv').exists(),
         'excluidos': excluidos,
+        'iess_job': iess_job,
+        'iess_credenciales': bool(str(cliente.cediess or '').strip() and str(cliente.claveiess or '').strip()),
     })
 
 
