@@ -22092,7 +22092,11 @@ def admin_decimo_tercero(request, ruc):
                         }
 
                 resultado = procesar_archivos_iess(
-                    rol, consolidado, anio_seleccionado, datos_trabajadores
+                    rol,
+                    consolidado,
+                    anio_seleccionado,
+                    datos_trabajadores,
+                    ruc=cliente.ruccedcli,
                 )
                 contenido_csv = generar_csv(resultado)
 
