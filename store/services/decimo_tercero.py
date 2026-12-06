@@ -24,6 +24,7 @@ CSV_HEADERS = [
     "SOLO SI SU TRABAJADOR MENSUALIZA EL PAGO DE LA DECIMOTERCERA REMUNERACIÓN PONGA UNA X",
 ]
 JORNADA_PARCIAL = "16-CTTO TIEMPO Y/O JORNADA PARCIAL"
+CONSTRUCCION_MENSUALIZA = "35-TRABAJADORES DE LA CONSTRUCCION"
 
 
 def _open_workbook(upload):
@@ -169,7 +170,7 @@ def obtener_cedulas_rol(rol_upload):
     return cedulas
 
 
-def procesar_archivos_iess(rol_upload, consolidado_upload, anio, datos_trabajadores):
+def procesar_archivos_iess(rol_upload, consolidado_upload, anio, datos_trabajadores, ruc=None):
     """Cruza rol actual y consolidado por cédula y prepara filas del CSV oficial."""
     anio = int(anio)
     inicio = (anio - 1, 12)
@@ -200,6 +201,8 @@ def procesar_archivos_iess(rol_upload, consolidado_upload, anio, datos_trabajado
 
     filas = []
     excluidos = []
+    ruc_texto = re.sub(r"\D", "", _text(ruc))
+    cedula_propietario = ruc_texto[:-3] if len(ruc_texto) == 13 and ruc_texto.endswith("001") else ""
     vistos = set()
     errores = []
 
@@ -212,6 +215,10 @@ def procesar_archivos_iess(rol_upload, consolidado_upload, anio, datos_trabajado
             errores.append(f"La cédula {cedula} aparece más de una vez en el rol actual.")
             continue
         vistos.add(cedula)
+
+        if cedula_propietario and cedula == cedula_propietario:
+            excluidos.append({"cedula": cedula, "nombre": nombre, "motivo": "Propietario del RUC; excluido del décimo tercero"})
+            continue
 
         meses = consolidado.get(cedula, {})
         if not meses:
@@ -234,8 +241,9 @@ def procesar_archivos_iess(rol_upload, consolidado_upload, anio, datos_trabajado
 
         total_ganado = sum((item["sueldo"] for item in meses.values()), Decimal("0"))
         dias_periodo = sum((item["dias"] for item in meses.values()), Decimal("0"))
-        dias_laborados = len(meses) * 30
+        dias_laborados = sum((item["dias"] for item in meses.values()), Decimal("0"))
         es_parcial = JORNADA_PARCIAL in relacion
+        mensualiza = CONSTRUCCION_MENSUALIZA in relacion
         horas = ""
         marca_parcial = ""
         if es_parcial:
@@ -246,8 +254,9 @@ def procesar_archivos_iess(rol_upload, consolidado_upload, anio, datos_trabajado
         filas.append([
             cedula, nombres, apellidos, sexo, ocupacion,
             f"{total_ganado:.2f}".rstrip("0").rstrip("."),
-            str(dias_laborados), deposito, marca_parcial, str(horas) if horas != "" else "",
-            "", "", "X" if _truthy(info.get("xiii")) else "",
+            str(int(dias_laborados)) if dias_laborados == dias_laborados.to_integral_value() else str(dias_laborados),
+            deposito, marca_parcial, str(horas) if horas != "" else "",
+            "", "", "X" if mensualiza else "",
         ])
 
     if errores:
