@@ -103,6 +103,10 @@ def _cedula(value):
     value = _text(value)
     if value.endswith(".0"):
         value = value[:-2]
+    # En algunas descargas IESS Excel guarda la cédula como número y elimina
+    # el cero inicial; se recupera el formato ecuatoriano de 10 dígitos.
+    if value.isdigit() and len(value) < 10:
+        value = value.zfill(10)
     return value
 
 
