@@ -22047,26 +22047,134 @@ def admin_enviar_declaraciones_correo(request, ruc, tipo):
 
 @admin_required
 def admin_decimo_tercero(request, ruc):
-    """Muestra la pantalla de gestión anual del décimo tercero.
-
-    En esta primera etapa se integra la interfaz. La conexión IESS, el
-    procesamiento del CSV y la carga documental se habilitarán posteriormente.
-    """
+    """Prepara el CSV anual del Décimo Tercero con los dos reportes del IESS."""
     cliente = get_object_or_404(Cliente, pk=ruc)
+    from .views import _cliente_db
+    from .services.decimo_tercero import procesar_archivos_iess, generar_csv
+
     anio_actual = timezone.localdate().year
-    anio_anterior = anio_actual - 1
     anios_formulario = list(range(anio_actual - 5, anio_actual + 2))
     try:
-        anio_seleccionado = int(request.GET.get('anio', anio_actual))
+        anio_seleccionado = int(request.POST.get('anio') if request.method == 'POST' else request.GET.get('anio', anio_actual))
     except (TypeError, ValueError):
         anio_seleccionado = anio_actual
     if anio_seleccionado not in anios_formulario:
         anio_seleccionado = anio_actual
+
+    error_xiii = ''
+    exito_xiii = ''
+    excluidos = []
+    if request.method == 'POST':
+        rol = request.FILES.get('rol_iess')
+        consolidado = request.FILES.get('consolidado_iess')
+        if not rol or not consolidado:
+            error_xiii = 'Selecciona los dos archivos Excel descargados del IESS.'
+        else:
+            try:
+                cedulas = []
+                # Leer las cédulas del rol se realiza dentro del servicio; aquí
+                # consultamos los datos complementarios del maestro de trabajadores.
+                from .services.decimo_tercero import obtener_cedulas_rol
+                cedulas = obtener_cedulas_rol(rol)
+                marcadores = ','.join(['%s'] * len(cedulas))
+                datos_trabajadores = {}
+                if cedulas:
+                    with _cliente_db(cliente).cursor() as cursor:
+                        cursor.execute(
+                            f"""SELECT TRIM(cedula::text), sexo, xiii
+                                FROM trabajadores
+                                WHERE TRIM(cedula::text) IN ({marcadores})""",
+                            cedulas,
+                        )
+                        datos_trabajadores = {
+                            str(row[0]).strip(): {'sexo': row[1], 'xiii': row[2]}
+                            for row in cursor.fetchall()
+                        }
+
+                resultado = procesar_archivos_iess(
+                    rol, consolidado, anio_seleccionado, datos_trabajadores
+                )
+                contenido_csv = generar_csv(resultado)
+
+                from .services.archivos.storage import data_root
+                carpeta = (
+                    data_root() / str(cliente.ruccedcli).strip()
+                    / 'laboral' / 'XIII' / str(anio_seleccionado)
+                )
+                carpeta.mkdir(parents=True, exist_ok=True)
+
+                def guardar_upload(upload, nombre):
+                    extension = Path(upload.name).suffix.lower()
+                    if extension not in {'.xls', '.xlsx'}:
+                        extension = '.xlsx'
+                    upload.seek(0)
+                    (carpeta / f'{nombre}{extension}').write_bytes(upload.read())
+                    upload.seek(0)
+
+                guardar_upload(rol, 'rol_iess')
+                guardar_upload(consolidado, 'consolidado_iess')
+                (carpeta / f'decimo_tercero_{anio_seleccionado}.csv').write_bytes(contenido_csv)
+
+                excluidos = resultado['excluidos']
+                exito_xiii = (
+                    f"CSV generado correctamente: {resultado['incluidos']} trabajador(es) incluidos "
+                    f"para el periodo {resultado['periodos']}."
+                )
+                if excluidos:
+                    messages.warning(
+                        request,
+                        f"{len(excluidos)} trabajador(es) excluidos por no tener registros en el consolidado IESS."
+                    )
+                messages.success(request, exito_xiii)
+                return redirect(f"{request.path}?anio={anio_seleccionado}")
+            except Exception as exc:
+                error_xiii = str(exc)
+
+    from .services.archivos.storage import data_root
+    carpeta = (
+        data_root() / str(cliente.ruccedcli).strip()
+        / 'laboral' / 'XIII' / str(anio_seleccionado)
+    )
+    registros = []
+    if carpeta.exists():
+        registros = [
+            {'nombre': item.name, 'tamano': item.stat().st_size}
+            for item in sorted(carpeta.iterdir(), key=lambda item: item.name.lower())
+            if item.is_file()
+        ]
     return render(request, 'admin/decimo_tercero.html', {
         'cliente': cliente,
         'db_name': str(cliente.ruccedcli).strip(),
         'anio_actual': anio_seleccionado,
         'anio_anterior': anio_seleccionado - 1,
         'anios_formulario': anios_formulario,
-        'registros': [],
+        'registros': registros,
+        'error_xiii': error_xiii,
+        'exito_xiii': exito_xiii,
+        'csv_disponible': (carpeta / f'decimo_tercero_{anio_seleccionado}.csv').exists(),
+        'mensajes': messages.get_messages(request),
     })
+
+
+@admin_required
+def admin_decimo_tercero_descargar(request, ruc):
+    """Descarga el CSV generado para el año seleccionado."""
+    cliente = get_object_or_404(Cliente, pk=ruc)
+    try:
+        anio = int(request.GET.get('anio'))
+    except (TypeError, ValueError):
+        raise Http404('Año inválido.')
+    from .services.archivos.storage import data_root
+    ruta = (
+        data_root() / str(cliente.ruccedcli).strip()
+        / 'laboral' / 'XIII' / str(anio)
+        / f'decimo_tercero_{anio}.csv'
+    )
+    if not ruta.is_file():
+        raise Http404('No existe un CSV generado para este año.')
+    return FileResponse(
+        ruta.open('rb'),
+        as_attachment=True,
+        filename=ruta.name,
+        content_type='text/csv; charset=utf-8',
+    )
