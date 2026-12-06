@@ -1,0 +1,289 @@
+import hashlib
+import logging
+import os
+import shutil
+import socket
+import time
+import uuid
+from io import BytesIO
+from pathlib import Path
+
+from django.core.management.base import BaseCommand
+from django.db import close_old_connections, transaction
+from django.utils import timezone
+
+from store.models import Cliente
+from store.models.iess_decimo_tercero_job import IessDecimoTerceroJob
+from store.services.archivos.storage import data_root
+
+logger = logging.getLogger("iess.decimo_tercero.worker")
+logging.basicConfig(level=logging.INFO, format="%(asctime)s | IESS-XIII | %(levelname)s | %(message)s")
+
+LOGIN_URL = "https://www.iess.gob.ec/empleador-web/pages/principal.jsf"
+ROL_URL = "https://www.iess.gob.ec/empleador-web/pages/consultas/consultaRolEmpleados.jsf"
+PLANILLAS_URL = "https://www.iess.gob.ec/empleador-web/pages/consultas/consultaPlanillas.jsf"
+
+
+class NamedBytesIO(BytesIO):
+    def __init__(self, content, name):
+        super().__init__(content)
+        self.name = name
+
+
+class Command(BaseCommand):
+    help = "Worker independiente para reportes IESS del Décimo Tercero."
+
+    def add_arguments(self, parser):
+        parser.add_argument("--once", action="store_true")
+        parser.add_argument("--interval", type=int, default=5)
+        parser.add_argument("--headful", action="store_true", help="Abre Chromium visible para diagnóstico.")
+
+    def handle(self, *args, **options):
+        self.interval = max(2, options["interval"])
+        self.headful = options["headful"]
+        self.worker_id = f"{socket.gethostname()}-{os.getpid()}"
+        self.stdout.write(self.style.SUCCESS(f"IESS Décimo Tercero Worker iniciado: {self.worker_id}"))
+        while True:
+            close_old_connections()
+            try:
+                job = self.claim_job()
+                if job:
+                    self.process_job(job.pk)
+                elif options["once"]:
+                    return
+                else:
+                    time.sleep(self.interval)
+            except Exception:
+                logger.exception("Error general del worker IESS XIII.")
+                if options["once"]:
+                    raise
+                time.sleep(self.interval)
+            finally:
+                close_old_connections()
+            if options["once"]:
+                return
+
+    def claim_job(self):
+        with transaction.atomic():
+            job = (
+                IessDecimoTerceroJob.objects.select_for_update(skip_locked=True)
+                .filter(estado=IessDecimoTerceroJob.Estado.PENDIENTE)
+                .order_by("creado_en")
+                .first()
+            )
+            if not job:
+                return None
+            now = timezone.now()
+            job.estado = IessDecimoTerceroJob.Estado.PROCESANDO
+            job.worker_id = self.worker_id
+            job.iniciado_en = now
+            job.heartbeat_en = now
+            job.mensaje = "Preparando navegador y autenticación IESS."
+            job.save(update_fields=["estado", "worker_id", "iniciado_en", "heartbeat_en", "mensaje"])
+            return job
+
+    def process_job(self, job_id):
+        job = IessDecimoTerceroJob.objects.select_related("cliente").get(pk=job_id)
+        cliente = job.cliente
+        usuario = str(cliente.cediess or "").strip()
+        clave = str(cliente.claveiess or "")
+        if not usuario or not clave:
+            self.fail(job, "El cliente no tiene usuario y clave IESS configurados.")
+            return
+
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            self.fail(job, "Playwright no está instalado en el entorno de TtCWeb.")
+            return
+
+        profile_root = data_root() / "_iess_xiii_profiles"
+        profile_root.mkdir(parents=True, exist_ok=True)
+        profile_dir = profile_root / f"iess_xiii_{job.pk}_{uuid.uuid4().hex}"
+        profile_dir.mkdir(parents=False, exist_ok=False)
+        context = None
+        try:
+            self.update_message(job, "Iniciando sesión en el portal del IESS.")
+            with sync_playwright() as p:
+                context = p.chromium.launch_persistent_context(
+                    user_data_dir=str(profile_dir),
+                    headless=not self.headful,
+                    accept_downloads=True,
+                    viewport={"width": 1365, "height": 900},
+                )
+                page = context.new_page()
+                page.set_default_timeout(30000)
+                page.goto(LOGIN_URL, wait_until="domcontentloaded")
+                text_inputs = page.locator("input[type='text'], input:not([type])")
+                password_inputs = page.locator("input[type='password']")
+                if not text_inputs.count() or not password_inputs.count():
+                    raise RuntimeError("No se reconocieron los campos de acceso del portal IESS.")
+                text_inputs.first.fill(usuario)
+                password_inputs.first.fill(clave)
+                login_button = page.get_by_role("button", name="Ingresar")
+                if login_button.count():
+                    login_button.first.click()
+                else:
+                    submit = page.locator("input[type='submit'], button[type='submit']")
+                    if not submit.count():
+                        raise RuntimeError("No se encontró el botón de ingreso del IESS.")
+                    submit.first.click()
+                page.wait_for_load_state("domcontentloaded")
+                page.wait_for_timeout(1800)
+                if password_inputs.count() and page.locator("input[type='password']").count():
+                    raise RuntimeError("El IESS no aceptó el acceso o solicitó una verificación adicional.")
+
+                self.update_message(job, "Consultando rol actual de trabajadores.")
+                rol_path = self.download_rol(page, job, cliente)
+
+                self.update_message(job, "Consultando consolidado diciembre-noviembre.")
+                consolidado_path = self.download_consolidado(page, job, cliente)
+
+                context.close()
+                context = None
+
+            self.procesar_y_finalizar(job, cliente, rol_path, consolidado_path)
+        except Exception as exc:
+            logger.exception("Falló job IESS XIII %s para cliente %s.", job.pk, cliente.pk)
+            self.fail(job, f"{type(exc).__name__}: {exc}")
+        finally:
+            if context is not None:
+                try:
+                    context.close()
+                except Exception:
+                    logger.warning("No se pudo cerrar Chromium del job %s.", job.pk, exc_info=True)
+            try:
+                resolved_root = profile_root.resolve()
+                resolved_profile = profile_dir.resolve()
+                if resolved_profile.parent == resolved_root and resolved_profile.name.startswith("iess_xiii_"):
+                    shutil.rmtree(resolved_profile, ignore_errors=True)
+            except Exception:
+                logger.warning("No se pudo limpiar el perfil temporal del job %s.", job.pk, exc_info=True)
+
+    def download_rol(self, page, job, cliente):
+        page.goto(ROL_URL, wait_until="domcontentloaded")
+        page.wait_for_timeout(1200)
+        if page.locator("input[type='password']").count():
+            raise RuntimeError("La sesión IESS expiró al abrir la consulta de roles.")
+
+        buscar = page.locator("[id*='btnbuscar' i], [name*='btnbuscar' i]")
+        if not buscar.count():
+            buscar = page.get_by_role("button", name="Buscar")
+        if buscar.count():
+            buscar.first.click()
+            page.wait_for_timeout(1800)
+
+        exportar = page.locator("[id*='btnExportarXls' i], [name*='btnExportarXls' i]")
+        if not exportar.count():
+            exportar = page.get_by_role("button", name="Exportar Excel")
+        if not exportar.count():
+            exportar = page.locator("input[type='submit'][value*='Excel' i], input[type='button'][value*='Excel' i]")
+        if not exportar.count():
+            raise RuntimeError("No se encontró el control de exportación Excel del rol. Revisar el formulario actual del IESS.")
+        with page.expect_download(timeout=60000) as download_info:
+            exportar.first.click()
+        return self.save_download(download_info.value, cliente, job, "rol_iess")
+
+    def download_consolidado(self, page, job, cliente):
+        page.goto(PLANILLAS_URL, wait_until="domcontentloaded")
+        page.wait_for_timeout(1200)
+        if page.locator("input[type='password']").count():
+            raise RuntimeError("La sesión IESS no está autenticada para consultar planillas.")
+
+        selects = page.locator("select")
+        if selects.count() < 2:
+            raise RuntimeError("No se encontraron los selectores de Alcance y Tipo de Planilla.")
+        selects.nth(0).select_option(label="Consolidado")
+        selects.nth(1).select_option(label="Todos")
+        inputs = page.locator("input[type='text'], input:not([type])")
+        if inputs.count() < 2:
+            raise RuntimeError("No se encontraron los campos del periodo de planillas.")
+        # En la consulta de planillas el último par de campos corresponde a Desde/Hasta.
+        inputs.nth(inputs.count() - 2).fill(f"{job.anio - 1}-12")
+        inputs.last.fill(f"{job.anio}-11")
+        aceptar = page.locator(
+            "input[type=submit][value*=Aceptar], input[type=button][value*=Aceptar], "
+            "button:has-text(Aceptar), a:has-text(Aceptar)"
+        )
+        if not aceptar.count():
+            raise RuntimeError("No se encontró el botón Aceptar de la consulta consolidada.")
+        aceptar.first.click()
+        page.wait_for_load_state("domcontentloaded")
+        page.wait_for_timeout(1600)
+        excel = page.get_by_role("link", name="XLS")
+        if not excel.count():
+            excel = page.locator("a, button").filter(has_text="XLS")
+        if not excel.count():
+            excel = page.locator("a").filter(has=page.locator("img[alt*='XLS'], img[src*='xls'], img[title*='XLS']"))
+        if not excel.count():
+            raise RuntimeError("La consulta terminó, pero no se identificó el botón Excel/XLS.")
+        with page.expect_download(timeout=60000) as download_info:
+            excel.first.click()
+        return self.save_download(download_info.value, cliente, job, "consolidado_iess")
+
+    def save_download(self, download, cliente, job, base_name):
+        extension = Path(download.suggested_filename or "").suffix.lower()
+        if extension not in {".xls", ".xlsx"}:
+            raise RuntimeError(f"El IESS no entregó un Excel válido para {base_name}.")
+        folder = (
+            data_root() / str(cliente.ruccedcli).strip()
+            / "laboral" / "XIII" / str(job.anio)
+        )
+        folder.mkdir(parents=True, exist_ok=True)
+        destination = folder / f"{base_name}{extension}"
+        download.save_as(str(destination))
+        if not destination.is_file() or destination.stat().st_size < 100:
+            raise RuntimeError(f"El Excel {base_name} está vacío o incompleto.")
+        signature = destination.read_bytes()[:8]
+        if signature[:2] != b"PK" and signature != b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
+            raise RuntimeError(f"El archivo {base_name} no tiene una firma XLS/XLSX reconocible.")
+        return destination
+
+    def procesar_y_finalizar(self, job, cliente, rol_path, consolidado_path):
+        from store.views import _cliente_db
+        from store.services.decimo_tercero import obtener_cedulas_rol, procesar_archivos_iess, generar_csv
+
+        rol = NamedBytesIO(rol_path.read_bytes(), rol_path.name)
+        consolidado = NamedBytesIO(consolidado_path.read_bytes(), consolidado_path.name)
+        cedulas = obtener_cedulas_rol(rol)
+        datos = {}
+        if cedulas:
+            placeholders = ",".join(["%s"] * len(cedulas))
+            with _cliente_db(cliente).cursor() as cursor:
+                cursor.execute(
+                    f"SELECT TRIM(cedula::text), sexo FROM trabajadores WHERE TRIM(cedula::text) IN ({placeholders})",
+                    cedulas,
+                )
+                datos = {str(row[0]).strip(): {"sexo": row[1]} for row in cursor.fetchall()}
+
+        resultado = procesar_archivos_iess(
+            rol, consolidado, job.anio, datos, ruc=cliente.ruccedcli
+        )
+        csv_path = rol_path.parent / f"decimo_tercero_{job.anio}.csv"
+        csv_path.write_bytes(generar_csv(resultado))
+        job.refresh_from_db()
+        job.estado = IessDecimoTerceroJob.Estado.COMPLETADO
+        job.mensaje = (
+            f"Proceso terminado: {resultado['incluidos']} trabajador(es) incluidos; "
+            f"{len(resultado['excluidos'])} excluido(s)."
+        )
+        job.error_detalle = ""
+        job.terminado_en = timezone.now()
+        job.heartbeat_en = timezone.now()
+        job.save(update_fields=["estado", "mensaje", "error_detalle", "terminado_en", "heartbeat_en"])
+        logger.info("Job IESS XIII %s completado. CSV=%s", job.pk, csv_path)
+
+    def update_message(self, job, message):
+        IessDecimoTerceroJob.objects.filter(pk=job.pk).update(
+            mensaje=message, heartbeat_en=timezone.now()
+        )
+
+    def fail(self, job, message):
+        IessDecimoTerceroJob.objects.filter(pk=job.pk).update(
+            estado=IessDecimoTerceroJob.Estado.ERROR,
+            mensaje="La consulta IESS del Décimo Tercero terminó con error.",
+            error_detalle=str(message)[:4000],
+            terminado_en=timezone.now(),
+            heartbeat_en=timezone.now(),
+        )
+        logger.error("Job IESS XIII %s: %s", job.pk, message)
