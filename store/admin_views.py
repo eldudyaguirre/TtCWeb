@@ -22116,6 +22116,9 @@ def admin_decimo_tercero(request, ruc):
                 (carpeta / f'decimo_tercero_{anio_seleccionado}.csv').write_bytes(contenido_csv)
 
                 excluidos = resultado['excluidos']
+                excluidos_por_anio = request.session.get('xiii_excluidos', {})
+                excluidos_por_anio[str(anio_seleccionado)] = excluidos
+                request.session['xiii_excluidos'] = excluidos_por_anio
                 exito_xiii = (
                     f"CSV generado correctamente: {resultado['incluidos']} trabajador(es) incluidos "
                     f"para el periodo {resultado['periodos']}."
@@ -22135,6 +22138,7 @@ def admin_decimo_tercero(request, ruc):
         data_root() / str(cliente.ruccedcli).strip()
         / 'laboral' / 'XIII' / str(anio_seleccionado)
     )
+    excluidos = request.session.get('xiii_excluidos', {}).get(str(anio_seleccionado), [])
     registros = []
     if carpeta.exists():
         registros = [
@@ -22152,6 +22156,7 @@ def admin_decimo_tercero(request, ruc):
         'error_xiii': error_xiii,
         'exito_xiii': exito_xiii,
         'csv_disponible': (carpeta / f'decimo_tercero_{anio_seleccionado}.csv').exists(),
+        'excluidos': excluidos,
     })
 
 
