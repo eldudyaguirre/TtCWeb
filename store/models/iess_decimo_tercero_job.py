@@ -5,7 +5,7 @@ class IessDecimoTerceroJob(models.Model):
     class Estado(models.TextChoices):
         PENDIENTE = "PENDIENTE", "Pendiente"
         PROCESANDO = "PROCESANDO", "Procesando"
-        COMPLETADO = "COMPLETADO", "Completado"
+        COMPLETADO = "COMPLETADO", "Listo para revisión"
         ERROR = "ERROR", "Error"
 
     cliente = models.ForeignKey(
