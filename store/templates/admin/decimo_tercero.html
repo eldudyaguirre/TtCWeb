@@ -67,7 +67,7 @@
         {% if resultado_xiii.filas or resultado_xiii.excluidos %}
         <div class="xiii-history-head"><div><h3>{{ resultado_xiii.incluidos }} trabajador(es) incluidos</h3><p>Periodo: {{ resultado_xiii.periodos }}. El CSV no se genera hasta tu aprobación.</p></div></div>
         <form method="post" class="xiii-review-form">
-            {% csrf_token %}<input type="hidden" name="accion" value="guardar_revision_xiii"><input type="hidden" name="anio" value="{{ anio_actual }}">
+            {% csrf_token %}<input type="hidden" name="anio" value="{{ anio_actual }}">
             <div class="xiii-review-help">Puedes editar los datos antes de aprobar. Los campos que no se pudieron obtener quedan vacíos; en Sexo selecciona M o F según la documentación del trabajador. La cédula se conserva como identificador.</div>
             <div class="xiii-files" style="overflow-x:auto"><table class="xiii-edit-table">
                 <thead><tr><th>Cédula</th><th>Nombres</th><th>Apellidos</th><th>Sexo</th><th>Ocupación</th><th>Total ganado</th><th>Días</th><th>Depósito</th><th>Parcial</th><th>Horas</th><th>Discapacidad</th><th>Retenido</th><th>Mensualiza</th></tr></thead>
@@ -87,16 +87,21 @@
                     <td><select name="fila_{{ forloop.counter0 }}_12"><option value="" {% if not fila.12 %}selected{% endif %}>—</option><option value="X" {% if fila.12 == 'X' %}selected{% endif %}>X</option></select></td>
                 </tr>{% endfor %}</tbody>
             </table></div>
-            <div class="xiii-actions"><button type="submit" class="xiii-button xiii-button-primary"><i class="fi fi-rr-disk"></i> Guardar cambios de revisión</button><span class="xiii-note">Guarda los cambios antes de generar el CSV. Si modificas la revisión, cualquier CSV anterior se invalida.</span></div>
+            <div class="xiii-actions">
+                <button type="submit" name="accion" value="guardar_revision_xiii" class="xiii-button xiii-button-primary"><i class="fi fi-rr-disk"></i> Guardar cambios de revisión</button>
+                <span class="xiii-note">Puedes guardar la revisión o aprobar directamente; al aprobar se tomarán los valores visibles en esta tabla.</span>
+            </div>
+            {% if not csv_disponible %}
+            <div class="xiii-actions">
+                <label style="display:flex;gap:8px;align-items:center;font-size:12px"><input type="checkbox" name="confirmacion" value="APROBAR" required> Confirmo que revisé y apruebo los datos para generar el CSV.</label>
+                <button type="submit" name="accion" value="aprobar_generar_csv" class="xiii-button xiii-button-primary"><i class="fi fi-rr-check"></i> Aprobar y generar CSV</button>
+            </div>
+            {% endif %}
         </form>
         {% if resultado_xiii.excluidos %}<div class="xiii-excluded"><strong>Trabajadores excluidos ({{ resultado_xiii.excluidos|length }})</strong>{% for item in resultado_xiii.excluidos %}<div><span>{{ item.cedula }}</span><span>{{ item.nombre }}</span><small>{{ item.motivo }}</small></div>{% endfor %}</div>{% endif %}
         {% if csv_disponible %}
         <a class="xiii-button xiii-button-primary" href="{% url 'admin_decimo_tercero_descargar' ruc=cliente.ruccedcli %}?anio={{ anio_actual }}"><i class="fi fi-rr-download"></i> Descargar CSV aprobado</a>
-        {% elif resultado_xiii %}
-        <form method="post" class="xiii-actions">{% csrf_token %}<input type="hidden" name="accion" value="aprobar_generar_csv"><input type="hidden" name="anio" value="{{ anio_actual }}">
-            <label style="display:flex;gap:8px;align-items:center;font-size:12px"><input type="checkbox" name="confirmacion" value="APROBAR" required> Confirmo que revisé y apruebo los datos para generar el CSV.</label>
-            <button type="submit" class="xiii-button xiii-button-primary"><i class="fi fi-rr-check"></i> Aprobar y generar CSV</button>
-        </form>{% endif %}
+        {% endif %}
         {% else %}<div class="xiii-empty"><i class="fi fi-rr-users"></i><strong>Aún no hay resultados para revisar</strong><span>Realiza una consulta automática o carga manualmente los dos Excel del IESS.</span></div>{% endif %}
         {% if registros %}<div class="xiii-files">{% for item in registros %}<div class="xiii-file-row"><i class="fi fi-rr-file"></i><span>{{ item.nombre }}</span><small>{{ item.tamano|filesizeformat }}</small></div>{% endfor %}</div>{% endif %}
     </article>
