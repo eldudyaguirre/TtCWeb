@@ -1,4 +1,3 @@
-import hashlib
 import logging
 import os
 import shutil
@@ -114,24 +113,20 @@ class Command(BaseCommand):
                 page = context.new_page()
                 page.set_default_timeout(30000)
                 page.goto(LOGIN_URL, wait_until="domcontentloaded")
-                text_inputs = page.locator("input[type='text'], input:not([type])")
-                password_inputs = page.locator("input[type='password']")
-                if not text_inputs.count() or not password_inputs.count():
-                    raise RuntimeError("No se reconocieron los campos de acceso del portal IESS.")
-                text_inputs.first.fill(usuario)
-                password_inputs.first.fill(clave)
-                login_button = page.get_by_role("button", name="Ingresar")
-                if login_button.count():
-                    login_button.first.click()
-                else:
-                    submit = page.locator("input[type='submit'], button[type='submit']")
-                    if not submit.count():
-                        raise RuntimeError("No se encontró el botón de ingreso del IESS.")
-                    submit.first.click()
+                usuario_input = page.locator("input[name='j_username']")
+                clave_input = page.locator("input[name='j_password']")
+                if usuario_input.count() != 1 or clave_input.count() != 1:
+                    raise RuntimeError("No se reconocieron los campos j_username y j_password del portal IESS.")
+                usuario_input.fill(usuario)
+                clave_input.fill(clave)
+                submit = page.locator("input[type='submit']")
+                if not submit.count():
+                    raise RuntimeError("No se encontró el botón de ingreso del IESS.")
+                submit.first.click()
                 page.wait_for_load_state("domcontentloaded")
                 page.wait_for_timeout(1800)
-                if password_inputs.count() and page.locator("input[type='password']").count():
-                    raise RuntimeError("El IESS no aceptó el acceso o solicitó una verificación adicional.")
+                if page.locator("input[name='j_password']").count():
+                    raise RuntimeError("El IESS no aceptó el acceso o mantiene visible el formulario de autenticación.")
 
                 self.update_message(job, "Consultando rol actual de trabajadores.")
                 rol_path = self.download_rol(page, job, cliente)
@@ -169,9 +164,10 @@ class Command(BaseCommand):
         buscar = page.locator("[id*='btnbuscar' i], [name*='btnbuscar' i]")
         if not buscar.count():
             buscar = page.get_by_role("button", name="Buscar")
-        if buscar.count():
-            buscar.first.click()
-            page.wait_for_timeout(1800)
+        if not buscar.count():
+            raise RuntimeError("No se encontró el botón Buscar en la consulta del rol.")
+        buscar.first.click()
+        page.wait_for_timeout(1800)
 
         exportar = page.locator("[id*='btnExportarXls' i], [name*='btnExportarXls' i]")
         if not exportar.count():
@@ -241,7 +237,7 @@ class Command(BaseCommand):
 
     def procesar_y_finalizar(self, job, cliente, rol_path, consolidado_path):
         from store.views import _cliente_db
-        from store.services.decimo_tercero import obtener_cedulas_rol, procesar_archivos_iess, generar_csv
+        from store.services.decimo_tercero import obtener_cedulas_rol, procesar_archivos_iess
 
         rol = NamedBytesIO(rol_path.read_bytes(), rol_path.name)
         consolidado = NamedBytesIO(consolidado_path.read_bytes(), consolidado_path.name)
@@ -259,19 +255,18 @@ class Command(BaseCommand):
         resultado = procesar_archivos_iess(
             rol, consolidado, job.anio, datos, ruc=cliente.ruccedcli
         )
-        csv_path = rol_path.parent / f"decimo_tercero_{job.anio}.csv"
-        csv_path.write_bytes(generar_csv(resultado))
         job.refresh_from_db()
+        job.resultado = resultado
         job.estado = IessDecimoTerceroJob.Estado.COMPLETADO
         job.mensaje = (
-            f"Proceso terminado: {resultado['incluidos']} trabajador(es) incluidos; "
-            f"{len(resultado['excluidos'])} excluido(s)."
+            f"Datos listos para revisión: {resultado['incluidos']} trabajador(es) incluidos; "
+            f"{len(resultado['excluidos'])} excluido(s). El CSV aún no se ha generado."
         )
         job.error_detalle = ""
         job.terminado_en = timezone.now()
         job.heartbeat_en = timezone.now()
-        job.save(update_fields=["estado", "mensaje", "error_detalle", "terminado_en", "heartbeat_en"])
-        logger.info("Job IESS XIII %s completado. CSV=%s", job.pk, csv_path)
+        job.save(update_fields=["resultado", "estado", "mensaje", "error_detalle", "terminado_en", "heartbeat_en"])
+        logger.info("Job IESS XIII %s listo para revisión manual.", job.pk)
 
     def update_message(self, job, message):
         IessDecimoTerceroJob.objects.filter(pk=job.pk).update(
