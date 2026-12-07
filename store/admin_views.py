@@ -22477,10 +22477,12 @@ def admin_decimo_tercero_documento(request, ruc, tipo):
     if not 2000 <= anio <= 2100:
         raise Http404('Año inválido.')
 
+    modalidad = 'DOMESTICA' if request.GET.get('modalidad') == 'domestica' else 'GENERAL'
+    carpeta_modalidad = 'XIII_DOMESTICA' if modalidad == 'DOMESTICA' else 'XIII'
     from .services.archivos.storage import data_root
     carpeta = (
         data_root() / str(cliente.ruccedcli).strip()
-        / 'laboral' / 'XIII' / str(anio)
+        / 'laboral' / carpeta_modalidad / str(anio)
     )
     permitidos = {
         'ministerio': [
