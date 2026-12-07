@@ -79,7 +79,7 @@
                     <td><input name="fila_{{ forloop.counter0 }}_ocupacion" value="{{ fila.4 }}"></td>
                     <td><input name="fila_{{ forloop.counter0 }}_5" value="{{ fila.5 }}" inputmode="decimal"></td>
                     <td><input name="fila_{{ forloop.counter0 }}_6" value="{{ fila.6 }}" inputmode="decimal"></td>
-                    <td><select name="fila_{{ forloop.counter0 }}_deposito"><option value="P" {% if fila.7 == 'P' %}selected{% endif %}>P</option><option value="A" {% if fila.7 == 'A' %}selected{% endif %}>A</option><option value="RP" {% if fila.7 == 'RP' %}selected{% endif %}>RP</option><option value="RA" {% if fila.7 == 'RA' %}selected{% endif %}>RA</option></select></td>
+                    <td><select name="fila_{{ forloop.counter0 }}_deposito"><option value="" {% if not fila.7 %}selected{% endif %}>— Seleccionar —</option><option value="P" {% if fila.7 == 'P' %}selected{% endif %}>P</option><option value="A" {% if fila.7 == 'A' %}selected{% endif %}>A</option><option value="RP" {% if fila.7 == 'RP' %}selected{% endif %}>RP</option><option value="RA" {% if fila.7 == 'RA' %}selected{% endif %}>RA</option></select></td>
                     <td><select name="fila_{{ forloop.counter0 }}_8"><option value="" {% if not fila.8 %}selected{% endif %}>—</option><option value="X" {% if fila.8 == 'X' %}selected{% endif %}>X</option></select></td>
                     <td><input name="fila_{{ forloop.counter0 }}_9" value="{{ fila.9 }}" inputmode="decimal"></td>
                     <td><span class="xiii-readonly">—</span></td>
