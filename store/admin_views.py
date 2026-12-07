@@ -22049,9 +22049,6 @@ def admin_enviar_declaraciones_correo(request, ruc, tipo):
 def admin_decimo_tercero(request, ruc):
     """Prepara el CSV anual del Décimo Tercero con los dos reportes del IESS."""
     cliente = get_object_or_404(Cliente, pk=ruc)
-    from .views import _cliente_db
-    from .services.decimo_tercero import procesar_archivos_iess, generar_csv
-
     anio_actual = timezone.localdate().year
     anios_formulario = list(range(anio_actual - 5, anio_actual + 2))
     try:
@@ -22120,83 +22117,26 @@ def admin_decimo_tercero(request, ruc):
         except Exception as exc:
             error_xiii = str(exc)
 
-    if request.method == 'POST' and request.POST.get('accion') == 'procesar_archivos':
-
-        rol = request.FILES.get('rol_iess')
-        consolidado = request.FILES.get('consolidado_iess')
-        if not rol or not consolidado:
-            error_xiii = 'Selecciona los dos archivos Excel descargados del IESS.'
-        elif any(Path(upload.name).suffix.lower() not in {'.xls', '.xlsx'} for upload in (rol, consolidado)):
-            error_xiii = 'Formato no válido. Selecciona únicamente archivos Excel .xls o .xlsx.'
-        elif any(upload.size > 25 * 1024 * 1024 for upload in (rol, consolidado)):
-            error_xiii = 'Cada archivo debe pesar como máximo 25 MB.'
+    if request.method == 'POST' and request.POST.get('accion') == 'aprobar_generar_csv':
+        if not iess_job or iess_job.estado != IessDecimoTerceroJob.Estado.COMPLETADO or not iess_job.resultado:
+            error_xiii = 'No hay resultados procesados pendientes de aprobación para este periodo.'
+        elif request.POST.get('confirmacion') != 'APROBAR':
+            error_xiii = 'Confirma expresamente la revisión antes de generar el CSV.'
         else:
             try:
-                cedulas = []
-                # Leer las cédulas del rol se realiza dentro del servicio; aquí
-                # consultamos los datos complementarios del maestro de trabajadores.
-                from .services.decimo_tercero import obtener_cedulas_rol
-                cedulas = obtener_cedulas_rol(rol)
-                marcadores = ','.join(['%s'] * len(cedulas))
-                datos_trabajadores = {}
-                if cedulas:
-                    with _cliente_db(cliente).cursor() as cursor:
-                        cursor.execute(
-                            f"""SELECT TRIM(cedula::text), sexo
-                                FROM trabajadores
-                                WHERE TRIM(cedula::text) IN ({marcadores})""",
-                            cedulas,
-                        )
-                        datos_trabajadores = {
-                            str(row[0]).strip(): {'sexo': row[1]}
-                            for row in cursor.fetchall()
-                        }
-
-                resultado = procesar_archivos_iess(
-                    rol,
-                    consolidado,
-                    anio_seleccionado,
-                    datos_trabajadores,
-                    ruc=cliente.ruccedcli,
-                )
-                contenido_csv = generar_csv(resultado)
-
                 from .services.archivos.storage import data_root
-                carpeta = (
+                from .services.decimo_tercero import generar_csv
+                carpeta_aprobacion = (
                     data_root() / str(cliente.ruccedcli).strip()
                     / 'laboral' / 'XIII' / str(anio_seleccionado)
                 )
-                carpeta.mkdir(parents=True, exist_ok=True)
-
-                def guardar_upload(upload, nombre):
-                    extension = Path(upload.name).suffix.lower()
-                    if extension not in {'.xls', '.xlsx'}:
-                        extension = '.xlsx'
-                    upload.seek(0)
-                    (carpeta / f'{nombre}{extension}').write_bytes(upload.read())
-                    upload.seek(0)
-
-                guardar_upload(rol, 'rol_iess')
-                guardar_upload(consolidado, 'consolidado_iess')
-                (carpeta / f'decimo_tercero_{anio_seleccionado}.csv').write_bytes(contenido_csv)
-
-                excluidos = resultado['excluidos']
-                excluidos_por_anio = request.session.get('xiii_excluidos', {})
-                excluidos_por_anio[str(anio_seleccionado)] = excluidos
-                request.session['xiii_excluidos'] = excluidos_por_anio
-                exito_xiii = (
-                    f"CSV generado correctamente: {resultado['incluidos']} trabajador(es) incluidos "
-                    f"para el periodo {resultado['periodos']}."
-                )
-                if excluidos:
-                    messages.warning(
-                        request,
-                        f"{len(excluidos)} trabajador(es) excluidos por las validaciones del proceso (propietario del RUC o sin registros en el consolidado)."
-                    )
-                messages.success(request, exito_xiii)
-                return redirect(f"{request.path}?anio={anio_seleccionado}")
+                carpeta_aprobacion.mkdir(parents=True, exist_ok=True)
+                ruta_csv = carpeta_aprobacion / f'decimo_tercero_{anio_seleccionado}.csv'
+                ruta_csv.write_bytes(generar_csv(iess_job.resultado))
+                messages.success(request, f'CSV generado tras aprobación: {iess_job.resultado.get("incluidos", 0)} trabajador(es).')
+                return redirect(f'{request.path}?anio={anio_seleccionado}')
             except Exception as exc:
-                error_xiii = str(exc)
+                error_xiii = f'No se pudo generar el CSV: {exc}'
 
     from .services.archivos.storage import data_root
     carpeta = (
@@ -22229,7 +22169,8 @@ def admin_decimo_tercero(request, ruc):
             item.name for item in carpeta.glob('constancia_correo.*')
             if item.is_file() and item.suffix.lower() in {'.pdf', '.png', '.jpg', '.jpeg'}
         ] if carpeta.exists() else [],
-        'excluidos': excluidos,
+        'excluidos': (iess_job.resultado.get('excluidos', []) if iess_job and iess_job.resultado else excluidos),
+        'resultado_xiii': (iess_job.resultado if iess_job and iess_job.resultado else {}),
         'iess_job': iess_job,
         'iess_credenciales': bool(str(cliente.cediess or '').strip() and str(cliente.claveiess or '').strip()),
     })
