@@ -22076,7 +22076,7 @@ def admin_decimo_tercero(request, ruc):
             / 'laboral' / 'XIII' / str(anio_seleccionado)
         )
         documentos_subidos = [
-            ('pdf_ministerio', 'ministerio_trabajo.pdf', {'.pdf'}, 'PDF del Ministerio de Trabajo'),
+            ('pdf_ministerio', 'ministerio', {'.pdf'}, 'PDF del Ministerio de Trabajo'),
             ('constancia_correo', 'constancia_correo', {'.pdf', '.png', '.jpg', '.jpeg'}, 'Constancia del correo electrónico'),
         ]
         pendientes = []
@@ -22107,11 +22107,13 @@ def admin_decimo_tercero(request, ruc):
                     for anterior in carpeta_documentos.glob('constancia_correo.*'):
                         if anterior.is_file():
                             anterior.unlink()
+                    nombre = nombre_base + extension
                 else:
-                    anterior = carpeta_documentos / nombre_base
-                    if anterior.is_file():
-                        anterior.unlink()
-                nombre = nombre_base if nombre_base.endswith(extension) else nombre_base + extension
+                    # Conserva el nombre original del formulario emitido por el
+                    # Ministerio (incluye RUC y número de formulario).
+                    nombre = Path(archivo.name.replace('\\\\', '/')).name
+                    if not nombre or nombre in {'.', '..'}:
+                        raise ValueError('El nombre del PDF del Ministerio no es válido.')
                 (carpeta_documentos / nombre).write_bytes(archivo.read())
             messages.success(request, 'Documentos del Ministerio de Trabajo y constancia de correo guardados correctamente.')
             return redirect(f'{request.path}?anio={anio_seleccionado}')
@@ -22219,7 +22221,7 @@ def admin_decimo_tercero(request, ruc):
         'error_xiii': error_xiii,
         'exito_xiii': exito_xiii,
         'csv_disponible': (carpeta / f'decimo_tercero_{anio_seleccionado}.csv').exists(),
-        'pdf_ministerio_disponible': (carpeta / 'ministerio_trabajo.pdf').is_file(),
+        'pdf_ministerio_disponible': any(\n            item.is_file() and item.suffix.lower() == '.pdf' and item.name.startswith('R.U.C._')\n            for item in carpeta.iterdir()\n        ) if carpeta.exists() else False,
         'constancias_correo': [
             item.name for item in carpeta.glob('constancia_correo.*')
             if item.is_file() and item.suffix.lower() in {'.pdf', '.png', '.jpg', '.jpeg'}
@@ -22271,7 +22273,7 @@ def admin_decimo_tercero_documento(request, ruc, tipo):
         / 'laboral' / 'XIII' / str(anio)
     )
     permitidos = {
-        'ministerio': ['ministerio_trabajo.pdf'],
+        'ministerio': [\n            item.name for item in carpeta.iterdir()\n            if item.is_file() and item.suffix.lower() == '.pdf' and item.name.startswith('R.U.C._')\n        ] if carpeta.exists() else [],
         'correo': ['constancia_correo.pdf', 'constancia_correo.png', 'constancia_correo.jpg', 'constancia_correo.jpeg'],
     }
     if tipo not in permitidos:
