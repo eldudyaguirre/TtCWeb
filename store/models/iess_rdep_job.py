@@ -12,7 +12,6 @@ class IessRdepJob(models.Model):
         "store.Cliente",
         on_delete=models.PROTECT,
         db_column="cliente_ruc",
-        to_field="ruccedcli",
         related_name="iess_rdep_jobs",
     )
     anio = models.PositiveSmallIntegerField()
