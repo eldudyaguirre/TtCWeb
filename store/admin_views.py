@@ -22221,7 +22221,10 @@ def admin_decimo_tercero(request, ruc):
         'error_xiii': error_xiii,
         'exito_xiii': exito_xiii,
         'csv_disponible': (carpeta / f'decimo_tercero_{anio_seleccionado}.csv').exists(),
-        'pdf_ministerio_disponible': any(\n            item.is_file() and item.suffix.lower() == '.pdf' and item.name.startswith('R.U.C._')\n            for item in carpeta.iterdir()\n        ) if carpeta.exists() else False,
+        'pdf_ministerio_disponible': any(
+            item.is_file() and item.suffix.lower() == '.pdf' and item.name.startswith('R.U.C._')
+            for item in carpeta.iterdir()
+        ) if carpeta.exists() else False,
         'constancias_correo': [
             item.name for item in carpeta.glob('constancia_correo.*')
             if item.is_file() and item.suffix.lower() in {'.pdf', '.png', '.jpg', '.jpeg'}
@@ -22273,7 +22276,10 @@ def admin_decimo_tercero_documento(request, ruc, tipo):
         / 'laboral' / 'XIII' / str(anio)
     )
     permitidos = {
-        'ministerio': [\n            item.name for item in carpeta.iterdir()\n            if item.is_file() and item.suffix.lower() == '.pdf' and item.name.startswith('R.U.C._')\n        ] if carpeta.exists() else [],
+        'ministerio': [
+            item.name for item in carpeta.iterdir()
+            if item.is_file() and item.suffix.lower() == '.pdf' and item.name.startswith('R.U.C._')
+        ] if carpeta.exists() else [],
         'correo': ['constancia_correo.pdf', 'constancia_correo.png', 'constancia_correo.jpg', 'constancia_correo.jpeg'],
     }
     if tipo not in permitidos:
