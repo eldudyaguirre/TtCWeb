@@ -22103,6 +22103,14 @@ def admin_decimo_tercero(request, ruc):
                 raise ValueError('Selecciona al menos uno de los documentos para cargar.')
             carpeta_documentos.mkdir(parents=True, exist_ok=True)
             for archivo, nombre_base, extension, etiqueta in pendientes:
+                if nombre_base == 'constancia_correo':
+                    for anterior in carpeta_documentos.glob('constancia_correo.*'):
+                        if anterior.is_file():
+                            anterior.unlink()
+                else:
+                    anterior = carpeta_documentos / nombre_base
+                    if anterior.is_file():
+                        anterior.unlink()
                 nombre = nombre_base if nombre_base.endswith(extension) else nombre_base + extension
                 (carpeta_documentos / nombre).write_bytes(archivo.read())
             messages.success(request, 'Documentos del Ministerio de Trabajo y constancia de correo guardados correctamente.')
