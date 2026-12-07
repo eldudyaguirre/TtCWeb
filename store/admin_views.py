@@ -22245,6 +22245,10 @@ def admin_decimo_tercero(request, ruc):
                 )
                 carpeta_manual = manual_resultado_path.parent
                 carpeta_manual.mkdir(parents=True, exist_ok=True)
+                # Un resultado nuevo invalida cualquier CSV aprobado anteriormente.
+                csv_anterior = carpeta_manual / f'decimo_tercero_{anio_seleccionado}.csv'
+                if csv_anterior.is_file():
+                    csv_anterior.unlink()
                 for upload, base in ((rol, 'rol_iess_manual'), (consolidado, 'consolidado_iess_manual')):
                     upload.seek(0)
                     extension = Path(upload.name).suffix.lower()
