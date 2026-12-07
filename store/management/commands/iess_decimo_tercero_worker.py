@@ -249,12 +249,26 @@ class Command(BaseCommand):
 
         periodo_desde = f"{job.anio - 1}-12"
         periodo_hasta = f"{job.anio}-11"
-        desde.fill(periodo_desde)
-        hasta.fill(periodo_hasta)
 
-        # Confirmar que el portal recibió ambos valores antes de enviar el formulario.
-        if desde.input_value().strip() != periodo_desde or hasta.input_value().strip() != periodo_hasta:
-            raise RuntimeError("No se pudieron completar correctamente los periodos Desde/Hasta del consolidado.")
+        # El formulario JSF/RichFaces valida estos campos con eventos de teclado.
+        # Escribir como usuario real y disparar change/blur evita que el servidor
+        # reciba los campos vacíos aunque el DOM haya mostrado el valor local.
+        for campo, valor in ((desde, periodo_desde), (hasta, periodo_hasta)):
+            campo.click()
+            campo.fill("")
+            campo.press_sequentially(valor, delay=90)
+            campo.dispatch_event("input")
+            campo.dispatch_event("change")
+            campo.press("Tab")
+
+        # Verificar el valor visible y el valor del atributo antes del AJAX.
+        valores_periodo = (desde.input_value().strip(), hasta.input_value().strip())
+        if valores_periodo != (periodo_desde, periodo_hasta):
+            diagnostico = self.capture_page_diagnostics(page, cliente, job, "consolidado_periodos_no_guardados")
+            raise RuntimeError(
+                "El IESS no conservó los periodos escritos. "
+                f"Valores detectados: {valores_periodo}. Diagnóstico: {diagnostico}"
+            )
 
         aceptar = page.locator("#consultaPlanillasForm\\:btnConsultar")
         if aceptar.count() != 1:
