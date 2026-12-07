@@ -39,6 +39,10 @@ class Command(BaseCommand):
         parser.add_argument("--headful", action="store_true", help="Abre Chromium visible para diagnóstico.")
 
     def handle(self, *args, **options):
+        # Playwright sync API mantiene un loop de eventos en el hilo del worker.
+        # Este proceso es independiente y secuencial; permitir ORM síncrono aquí
+        # evita que Django bloquee las actualizaciones de estado del job.
+        os.environ.setdefault("DJANGO_ALLOW_ASYNC_UNSAFE", "true")
         self.interval = max(2, options["interval"])
         self.headful = options["headful"]
         self.worker_id = f"{socket.gethostname()}-{os.getpid()}"
@@ -143,11 +147,8 @@ class Command(BaseCommand):
             logger.exception("Falló job IESS XIII %s para cliente %s.", job.pk, cliente.pk)
             self.fail(job, f"{type(exc).__name__}: {exc}")
         finally:
-            if context is not None:
-                try:
-                    context.close()
-                except Exception:
-                    logger.warning("No se pudo cerrar Chromium del job %s.", job.pk, exc_info=True)
+            # Al salir de sync_playwright(), Playwright ya cierra el navegador.
+            # No llamar context.close() aquí: si hubo una excepción, su loop ya terminó.
             try:
                 resolved_root = profile_root.resolve()
                 resolved_profile = profile_dir.resolve()
