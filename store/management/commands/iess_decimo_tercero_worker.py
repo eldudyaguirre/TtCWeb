@@ -200,8 +200,8 @@ class Command(BaseCommand):
         inputs.nth(inputs.count() - 2).fill(f"{job.anio - 1}-12")
         inputs.last.fill(f"{job.anio}-11")
         aceptar = page.locator(
-            "input[type=submit][value*=Aceptar], input[type=button][value*=Aceptar], "
-            "button:has-text(Aceptar), a:has-text(Aceptar)"
+            "input[type=submit][value*='Aceptar' i], input[type=button][value*='Aceptar' i], "
+            "button:has-text('Aceptar'), a:has-text('Aceptar')"
         )
         if not aceptar.count():
             raise RuntimeError("No se encontró el botón Aceptar de la consulta consolidada.")
