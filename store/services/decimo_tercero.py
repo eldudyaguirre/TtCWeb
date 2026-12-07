@@ -236,10 +236,11 @@ def procesar_archivos_iess(rol_upload, consolidado_upload, anio, datos_trabajado
         apellidos = apellidos.replace("Ñ", "N").replace("ñ", "n")
         ocupacion = _text(_get(row, rol_map, "Actividad Sectorial"))
         relacion = _text(_get(row, rol_map, "Relación de Trabajo")).upper()
-        deposito = _text(_get(row, rol_map, "Forma Pago")).upper() or "P"
+        deposito = _text(_get(row, rol_map, "Forma Pago")).upper()
+        # Un valor de depósito no reconocido se deja vacío para corregirlo
+        # durante la revisión; no debe impedir que aparezcan los trabajadores.
         if deposito not in {"P", "A", "RP", "RA"}:
-            errores.append(f"{cedula} — {nombre}: forma de pago IESS no reconocida ({deposito}).")
-            continue
+            deposito = ""
 
         total_ganado = sum((item["sueldo"] for item in meses.values()), Decimal("0"))
         dias_periodo = sum((item["dias"] for item in meses.values()), Decimal("0"))
@@ -277,7 +278,50 @@ def procesar_archivos_iess(rol_upload, consolidado_upload, anio, datos_trabajado
     }
 
 
+def validar_resultado_para_csv(resultado):
+    """Valida los datos obligatorios únicamente al aprobar la generación del CSV."""
+    filas = resultado.get("filas") or []
+    errores = []
+    if not filas:
+        errores.append("No hay trabajadores incluidos para generar el CSV.")
+
+    for indice, fila in enumerate(filas, start=1):
+        if len(fila) < len(CSV_HEADERS):
+            errores.append(f"Fila {indice}: estructura incompleta.")
+            continue
+        cedula = _text(fila[0]) or f"Fila {indice}"
+        if not _text(fila[1]):
+            errores.append(f"{cedula}: faltan los nombres.")
+        if not _text(fila[2]):
+            errores.append(f"{cedula}: faltan los apellidos.")
+        if _sex(fila[3]) not in {"M", "F"}:
+            errores.append(f"{cedula}: selecciona el sexo (M o F) en la revisión.")
+        if _text(fila[4]) == "":
+            errores.append(f"{cedula}: falta la ocupación.")
+        deposito = _text(fila[7]).upper()
+        if deposito not in {"P", "A", "RP", "RA"}:
+            errores.append(f"{cedula}: selecciona un tipo de depósito válido.")
+        for columna, etiqueta in ((5, "total ganado"), (6, "días laborados")):
+            valor = _text(fila[columna])
+            if not valor:
+                errores.append(f"{cedula}: falta {etiqueta}.")
+                continue
+            try:
+                numero = Decimal(valor.replace(",", "."))
+                if not numero.is_finite() or numero < 0:
+                    raise InvalidOperation
+            except (InvalidOperation, ValueError):
+                errores.append(f"{cedula}: {etiqueta} debe ser un número válido no negativo.")
+
+    if errores:
+        raise ValueError(
+            "No se puede generar el CSV. Corrige los siguientes datos en la revisión:\n- "
+            + "\n- ".join(errores)
+        )
+
+
 def generar_csv(resultado):
+    validar_resultado_para_csv(resultado)
     from io import StringIO
     buffer = StringIO(newline="")
     writer = csv.writer(buffer, delimiter=";", lineterminator="\r\n")
