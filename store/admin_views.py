@@ -22051,8 +22051,11 @@ def admin_enviar_declaraciones_correo(request, ruc, tipo):
 
 @admin_required
 def admin_decimo_tercero(request, ruc):
-    """Prepara el CSV anual del Décimo Tercero con los dos reportes del IESS."""
+    """Prepara la revisión del Décimo Tercero general o doméstico."""
     cliente = get_object_or_404(Cliente, pk=ruc)
+    modalidad = "DOMESTICA" if (request.POST.get("modalidad") or request.GET.get("modalidad")) == "domestica" or (request.POST.get("modalidad") or request.GET.get("modalidad")) == "DOMESTICA" else "GENERAL"
+    es_domestica = modalidad == "DOMESTICA"
+    carpeta_modalidad = "XIII_DOMESTICA" if es_domestica else "XIII"
     anio_actual = timezone.localdate().year
     anios_formulario = list(range(anio_actual - 5, anio_actual + 2))
     try:
@@ -22064,20 +22067,20 @@ def admin_decimo_tercero(request, ruc):
 
     from .models.iess_decimo_tercero_job import IessDecimoTerceroJob
     iess_job = IessDecimoTerceroJob.objects.filter(
-        cliente=cliente, anio=anio_seleccionado
+        cliente=cliente, anio=anio_seleccionado, modalidad=modalidad
     ).first()
 
     from .services.archivos.storage import data_root
     import json
     carpeta_resultados = (
         data_root() / str(cliente.ruccedcli).strip()
-        / 'laboral' / 'XIII' / str(anio_seleccionado)
+        / 'laboral' / carpeta_modalidad / str(anio_seleccionado)
     )
     resultado_path = (
-        carpeta_resultados / f'resultado_iess_xiii_{iess_job.pk}.json'
+        carpeta_resultados / f'resultado_iess_xiii_{modalidad.lower()}_{iess_job.pk}.json'
         if iess_job else None
     )
-    manual_resultado_path = carpeta_resultados / f'resultado_manual_xiii_{anio_seleccionado}.json'
+    manual_resultado_path = carpeta_resultados / f'resultado_manual_xiii_{modalidad.lower()}_{anio_seleccionado}.json'
 
     # Automático y manual comparten la misma pantalla de revisión. Si existen
     # ambos resultados, se presenta el último que fue procesado o actualizado.
@@ -22223,7 +22226,7 @@ def admin_decimo_tercero(request, ruc):
                     request,
                     'Documentos del Ministerio de Trabajo y constancia de correo guardados correctamente.',
                 )
-            return redirect(f'{request.path}?anio={anio_seleccionado}')
+            return redirect(f'{request.path}?anio={anio_seleccionado}&modalidad={modalidad.lower()}')
         except Exception as exc:
             error_xiii = str(exc)
 
@@ -22336,7 +22339,7 @@ def admin_decimo_tercero(request, ruc):
             except Exception as exc:
                 error_xiii = f'No se pudieron procesar los Excel: {type(exc).__name__}: {exc}'
 
-    if request.method == 'POST' and request.POST.get('accion') == 'aprobar_generar_csv':
+    if not es_domestica and request.method == 'POST' and request.POST.get('accion') == 'aprobar_generar_csv':
         if not resultado_xiii or not resultado_origen_path or not resultado_origen_path.is_file():
             error_xiii = 'No hay resultados procesados pendientes de aprobación para este periodo.'
         elif request.POST.get('confirmacion') != 'APROBAR':
@@ -22421,7 +22424,7 @@ def admin_decimo_tercero(request, ruc):
         'registros': registros,
         'error_xiii': error_xiii,
         'exito_xiii': exito_xiii,
-        'csv_disponible': (carpeta / f'decimo_tercero_{anio_seleccionado}.csv').exists(),
+        'csv_disponible': (not es_domestica and (carpeta / f'decimo_tercero_{anio_seleccionado}.csv').exists()),
         'pdf_ministerio_disponible': any(
             item.is_file() and item.suffix.lower() == '.pdf' and item.name.startswith('R.U.C._')
             for item in carpeta.iterdir()
@@ -22433,7 +22436,9 @@ def admin_decimo_tercero(request, ruc):
         'excluidos': (resultado_xiii.get('excluidos', []) if resultado_xiii else excluidos),
         'resultado_xiii': resultado_xiii,
         'iess_job': iess_job,
-        'iess_credenciales': bool(str(cliente.cediess or '').strip() and str(cliente.claveiess or '').strip()),
+        'iess_credenciales': bool(str(cliente.cediess or '').strip() and str((cliente.iessdomestica if es_domestica else cliente.claveiess) or '').strip()),
+        'modalidad': modalidad,
+        'es_domestica': es_domestica,
     })
 
 
