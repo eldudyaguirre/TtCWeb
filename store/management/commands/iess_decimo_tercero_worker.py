@@ -257,7 +257,11 @@ class Command(BaseCommand):
         if not excel.count():
             excel = page.locator("a").filter(has=page.locator("img[alt*='XLS'], img[src*='xls'], img[title*='XLS']"))
         if not excel.count():
-            raise RuntimeError("La consulta terminó, pero no se identificó el botón Excel/XLS.")
+            diagnostico = self.capture_page_diagnostics(page, cliente, job, "consolidado_sin_excel")
+            raise RuntimeError(
+                "La consulta de planillas terminó, pero no se identificó el control Excel/XLS. "
+                f"Se guardó diagnóstico del formulario en: {diagnostico}"
+            )
         with page.expect_download(timeout=60000) as download_info:
             excel.first.click()
         return self.save_download(download_info.value, cliente, job, "consolidado_iess")
