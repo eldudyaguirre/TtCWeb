@@ -41,7 +41,7 @@
 <section class="xiii-section">
     <div class="xiii-section-title"><div><span class="admin-kicker">02 · Revisión previa</span><h2>Trabajadores procesados</h2><p>Verifica cédulas, nombres, valores y exclusiones antes de aprobar el archivo del Ministerio.</p></div></div>
     <article class="admin-card xiii-card">
-        {% if resultado_xiii.filas %}
+        {% if resultado_xiii.filas or resultado_xiii.excluidos %}
         <div class="xiii-history-head"><div><h3>{{ resultado_xiii.incluidos }} trabajador(es) incluidos</h3><p>Periodo: {{ resultado_xiii.periodos }}. El CSV no se genera hasta tu aprobación.</p></div></div>
         <div class="xiii-files" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:11px;min-width:850px">
             <thead><tr><th style="text-align:left;padding:9px">Cédula</th><th style="text-align:left;padding:9px">Nombres</th><th style="text-align:left;padding:9px">Apellidos</th><th style="text-align:right;padding:9px">Total ganado</th><th style="text-align:right;padding:9px">Días</th><th style="text-align:center;padding:9px">Jornada parcial</th><th style="text-align:center;padding:9px">Horas</th><th style="text-align:center;padding:9px">Mensualiza</th></tr></thead>
