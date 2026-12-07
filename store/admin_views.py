@@ -22113,6 +22113,66 @@ def admin_decimo_tercero(request, ruc):
     error_xiii = ''
     exito_xiii = ''
     excluidos = []
+    if request.method == 'POST' and request.POST.get('accion') == 'reenviar_pdf_cliente':
+        try:
+            pdfs_ministerio = sorted(
+                (
+                    item for item in carpeta_resultados.glob('R.U.C._*.pdf')
+                    if item.is_file()
+                ),
+                key=lambda item: item.stat().st_mtime,
+                reverse=True,
+            )
+            if not pdfs_ministerio:
+                raise ValueError('No existe un PDF del Ministerio guardado para este año y modalidad.')
+            pdf_guardado_path = pdfs_ministerio[0]
+            destinatario = (cliente.corelectr or '').strip().lower()
+            try:
+                validate_email(destinatario)
+            except ValidationError:
+                raise ValueError('El cliente no tiene un correo electrónico válido registrado.')
+            asunto = 'Formulario de Decimo Tercera Remuneración'
+            cuerpo_texto = (
+                f"Estimado/a {cliente.nomclient or 'cliente'},\\n\\n"
+                "Adjuntamos nuevamente el formulario de Decimos Tercera Remuneración.\\n\\n"
+                "Saludos cordiales,\\nTotalCounts"
+            )
+            nombre_cliente = escape(cliente.nomclient or 'cliente')
+            html = (
+                '<div style="font-family:Arial,sans-serif;max-width:680px;margin:auto;color:#263238;background:#fff">'
+                '<div style="padding:25px;text-align:center">'
+                '<img src="https://www.totalcounts.com.ec/static/images/logosvg.svg" '
+                'alt="TotalCounts" width="190" style="max-width:100%;height:auto">'
+                '</div>'
+                '<div style="padding:30px">'
+                '<div style="color:#bd1020;font-weight:bold">COMUNICACIÓN A CLIENTES</div>'
+                '<h1 style="font-size:24px;line-height:1.3">Formulario de Decimo Tercera Remuneración</h1>'
+                f'<p style="font-size:15px;line-height:1.75">Estimado/a {nombre_cliente},</p>'
+                '<p style="font-size:15px;line-height:1.75">Adjuntamos nuevamente el formulario de Decimos Tercera Remuneración.</p>'
+                '</div>'
+                '<div style="padding:18px;text-align:center;color:#718096;font-size:12px">'
+                'TotalCounts · Cuentas con nosotros</div></div>'
+            )
+            correo = EmailMultiAlternatives(
+                subject=asunto,
+                body=cuerpo_texto,
+                from_email=settings.DEFAULT_FROM_EMAIL,
+                to=[destinatario],
+            )
+            correo.attach_alternative(html, 'text/html')
+            correo.attach(
+                pdf_guardado_path.name,
+                pdf_guardado_path.read_bytes(),
+                'application/pdf',
+            )
+            enviado = correo.send(fail_silently=False)
+            if not enviado:
+                raise RuntimeError('El servidor de correo no confirmó el envío.')
+            messages.success(request, f'Formulario reenviado correctamente a {destinatario}.')
+        except Exception as exc:
+            messages.error(request, f'No se pudo reenviar el formulario: {exc}')
+        return redirect(f'{request.path}?anio={anio_seleccionado}&modalidad={modalidad.lower()}')
+
     if request.method == 'POST' and request.POST.get('accion') == 'subir_documentos':
         from .services.archivos.storage import data_root
         carpeta_documentos = (
