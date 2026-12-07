@@ -22146,6 +22146,59 @@ def admin_decimo_tercero(request, ruc):
         except (OSError, ValueError):
             manual_resultado = {}
 
+    if request.method == 'POST' and request.POST.get('accion') == 'guardar_revision_xiii':
+        # Los resultados automáticos pertenecen al job; los manuales al periodo.
+        resultado_edicion_path = (
+            data_root() / str(cliente.ruccedcli).strip()
+            / 'laboral' / 'XIII' / str(anio_seleccionado)
+            / (f'resultado_iess_xiii_{iess_job.pk}.json' if iess_job and iess_job.estado == IessDecimoTerceroJob.Estado.COMPLETADO and resultado_path.is_file()
+               else f'resultado_manual_xiii_{anio_seleccionado}.json')
+        )
+        try:
+            if not resultado_edicion_path.is_file():
+                raise ValueError('No existe un resultado procesado para editar.')
+            resultado_edicion = json.loads(resultado_edicion_path.read_text(encoding='utf-8'))
+            filas_edicion = resultado_edicion.get('filas', [])
+            for indice, fila in enumerate(filas_edicion):
+                prefijo = f'fila_{indice}_'
+                fila[1] = request.POST.get(prefijo + 'nombres', fila[1]).strip()
+                fila[2] = request.POST.get(prefijo + 'apellidos', fila[2]).strip()
+                sexo = request.POST.get(prefijo + 'sexo', fila[3]).strip().upper()
+                if sexo not in {'', 'M', 'F'}:
+                    raise ValueError(f'Fila {indice + 1}: el sexo debe ser M, F o quedar vacío.')
+                fila[3] = sexo
+                fila[4] = request.POST.get(prefijo + 'ocupacion', fila[4]).strip()
+                for campo, etiqueta in ((5, 'total ganado'), (6, 'días laborados'), (9, 'horas semanales'), (11, 'valor retenido')):
+                    valor = request.POST.get(prefijo + str(campo), fila[campo]).strip().replace(',', '.')
+                    if valor:
+                        try:
+                            numero = Decimal(valor)
+                            if not numero.is_finite() or numero < 0:
+                                raise InvalidOperation
+                        except (InvalidOperation, ValueError):
+                            raise ValueError(f'Fila {indice + 1}: {etiqueta} debe ser un número válido no negativo.')
+                    fila[campo] = valor
+                deposito = request.POST.get(prefijo + 'deposito', fila[7]).strip().upper()
+                if deposito not in {'P', 'A', 'RP', 'RA'}:
+                    raise ValueError(f'Fila {indice + 1}: tipo de depósito no válido.')
+                fila[7] = deposito
+                for campo in (8, 10, 12):
+                    valor = request.POST.get(prefijo + str(campo), fila[campo]).strip().upper()
+                    if valor not in {'', 'X'}:
+                        raise ValueError(f'Fila {indice + 1}: usa X o deja el campo vacío.')
+                    fila[campo] = valor
+            resultado_edicion_path.write_text(json.dumps(resultado_edicion, ensure_ascii=False), encoding='utf-8')
+            # Un CSV anterior deja de ser vigente cuando se modifica la revisión.
+            csv_revision = resultado_edicion_path.parent / f'decimo_tercero_{anio_seleccionado}.csv'
+            if csv_revision.exists():
+                csv_revision.unlink()
+            resultado_xiii = resultado_edicion
+            manual_resultado = resultado_edicion if 'resultado_manual' in str(resultado_edicion_path) else manual_resultado
+            messages.success(request, 'Cambios guardados. Revisa nuevamente la información antes de generar el CSV.')
+            return redirect(f'{request.path}?anio={anio_seleccionado}')
+        except Exception as exc:
+            error_xiii = f'No se pudieron guardar los cambios: {exc}'
+
     if request.method == 'POST' and request.POST.get('accion') == 'procesar_archivos':
         rol = request.FILES.get('rol_iess')
         consolidado = request.FILES.get('consolidado_iess')
