@@ -177,10 +177,53 @@ class Command(BaseCommand):
         if not exportar.count():
             exportar = page.locator("input[type='submit'][value*='Excel' i], input[type='button'][value*='Excel' i]")
         if not exportar.count():
-            raise RuntimeError("No se encontró el control de exportación Excel del rol. Revisar el formulario actual del IESS.")
+            diagnostico = self.capture_page_diagnostics(page, cliente, job, "rol_sin_exportar")
+            raise RuntimeError(
+                "No se encontró el control de exportación Excel del rol. "
+                f"Se guardó diagnóstico del formulario en: {diagnostico}"
+            )
         with page.expect_download(timeout=60000) as download_info:
             exportar.first.click()
         return self.save_download(download_info.value, cliente, job, "rol_iess")
+
+    def capture_page_diagnostics(self, page, cliente, job, label):
+        folder = (
+            data_root() / str(cliente.ruccedcli).strip()
+            / "laboral" / "XIII" / str(job.anio) / "diagnostico_iess"
+        )
+        folder.mkdir(parents=True, exist_ok=True)
+        stem = f"{label}_job_{job.pk}"
+        html_path = folder / f"{stem}.html"
+        screenshot_path = folder / f"{stem}.png"
+        controls_path = folder / f"{stem}_controles.txt"
+
+        html_path.write_text(page.content(), encoding="utf-8")
+        page.screenshot(path=str(screenshot_path), full_page=True)
+        controls = page.locator("input, button, a, select").evaluate_all(
+            """els => els.map((e, i) => ({
+                index: i,
+                tag: e.tagName,
+                id: e.id || "",
+                name: e.getAttribute("name") || "",
+                type: e.getAttribute("type") || "",
+                value: e.getAttribute("value") || "",
+                text: (e.innerText || e.textContent || "").trim().replace(/\\s+/g, " ").slice(0, 250),
+                title: e.getAttribute("title") || "",
+                alt: e.getAttribute("alt") || "",
+                href: e.getAttribute("href") || "",
+                outerHTML: e.outerHTML.slice(0, 600)
+            }))"""
+        )
+        controls_path.write_text(
+            f"URL: {page.url}\\nTITULO: {page.title()}\\n"
+            + json.dumps(controls, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        logger.error(
+            "Diagnóstico IESS guardado. URL=%s HTML=%s PNG=%s CONTROLES=%s",
+            page.url, html_path, screenshot_path, controls_path,
+        )
+        return str(folder)
 
     def download_consolidado(self, page, job, cliente):
         page.goto(PLANILLAS_URL, wait_until="domcontentloaded")
