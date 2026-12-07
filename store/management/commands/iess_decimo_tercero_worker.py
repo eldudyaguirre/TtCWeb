@@ -278,22 +278,42 @@ class Command(BaseCommand):
                 f"Se guardó diagnóstico del formulario en: {diagnostico}"
             )
         aceptar.click()
-        page.wait_for_timeout(2500)
-        # El IESS procesa esta consulta mediante Ajax4JSF; esperar la respuesta
-        # del formulario en vez de depender de una navegación completa.
-        excel = page.get_by_role("link", name="XLS")
-        if not excel.count():
-            excel = page.locator("a, button").filter(has_text="XLS")
-        if not excel.count():
-            excel = page.locator("a").filter(has=page.locator("img[alt*='XLS'], img[src*='xls'], img[title*='XLS']"))
-        if not excel.count():
+
+        # La consulta del consolidado se procesa por Ajax y puede tardar bastante.
+        # No buscar el botón XLS tras una espera fija de 2,5 s: el portal puede
+        # seguir mostrando el modal "Por favor espere..." mientras genera resultados.
+        excel = None
+        ultimo_estado = ""
+        for _ in range(90):
+            candidatos = page.get_by_role("link", name="XLS")
+            if not candidatos.count():
+                candidatos = page.locator("a, button").filter(has_text="XLS")
+            if not candidatos.count():
+                candidatos = page.locator("a").filter(
+                    has=page.locator("img[alt*='XLS'], img[src*='xls'], img[title*='XLS']")
+                )
+            if candidatos.count():
+                excel = candidatos.first
+                break
+
+            # Registrar si el IESS muestra un mensaje de validación/error,
+            # pero seguir esperando mientras el indicador de proceso esté activo.
+            try:
+                ultimo_estado = page.locator("body").inner_text(timeout=3000)[-2500:]
+            except Exception:
+                pass
+            page.wait_for_timeout(1000)
+
+        if excel is None:
             diagnostico = self.capture_page_diagnostics(page, cliente, job, "consolidado_sin_excel")
             raise RuntimeError(
-                "La consulta de planillas terminó, pero no se identificó el control Excel/XLS. "
+                "El IESS no mostró el control Excel/XLS después de esperar hasta 90 segundos. "
+                f"Último contenido visible: {ultimo_estado[-700:]}. "
                 f"Se guardó diagnóstico del formulario en: {diagnostico}"
             )
+
         with page.expect_download(timeout=60000) as download_info:
-            excel.first.click()
+            excel.click()
         return self.save_download(download_info.value, cliente, job, "consolidado_iess")
 
     def save_download(self, download, cliente, job, base_name):
