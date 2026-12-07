@@ -15,6 +15,7 @@ class IessDecimoTerceroJob(models.Model):
         related_name="iess_decimo_tercero_jobs",
     )
     anio = models.PositiveSmallIntegerField()
+    modalidad = models.CharField(max_length=12, choices=[("GENERAL", "General"), ("DOMESTICA", "Doméstica")], default="GENERAL", db_index=True)
     estado = models.CharField(max_length=12, choices=Estado.choices, default=Estado.PENDIENTE, db_index=True)
     mensaje = models.CharField(max_length=500, blank=True)
     worker_id = models.CharField(max_length=150, blank=True)
@@ -29,9 +30,9 @@ class IessDecimoTerceroJob(models.Model):
         ordering = ["-creado_en"]
         constraints = [
             models.UniqueConstraint(
-                fields=["cliente", "anio"],
+                fields=["cliente", "anio", "modalidad"],
                 condition=models.Q(estado__in=["PENDIENTE", "PROCESANDO"]),
-                name="uq_iess_xiii_job_activo_cliente_anio",
+                name="uq_iess_xiii_job_activo_cliente_anio_mod",
             )
         ]
 
