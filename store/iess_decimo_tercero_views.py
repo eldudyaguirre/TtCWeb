@@ -57,4 +57,4 @@ def iniciar_consulta(request, ruc):
         mensaje="Consulta encolada; esperando al IESS Décimo Tercero Worker.",
     )
     messages.success(request, f"Consulta IESS ({modalidad.lower()}) del Décimo Tercero para {anio} agregada a la cola.")
-    return redirect(f"/totalcounts/clientes/{ruc}/laboral/xiii/?anio={anio}")
+    return redirect(f"/totalcounts/clientes/{ruc}/laboral/xiii/?anio={anio}&modalidad={modalidad.lower()}")
