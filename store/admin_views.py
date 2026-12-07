@@ -22063,6 +22063,20 @@ def admin_decimo_tercero(request, ruc):
         cliente=cliente, anio=anio_seleccionado
     ).first()
 
+    from .services.archivos.storage import data_root
+    import json
+    resultado_xiii = {}
+    if iess_job:
+        resultado_path = (
+            data_root() / str(cliente.ruccedcli).strip()
+            / 'laboral' / 'XIII' / str(anio_seleccionado)
+            / f'resultado_iess_xiii_{iess_job.pk}.json'
+        )
+        if resultado_path.is_file():
+            try:
+                resultado_xiii = json.loads(resultado_path.read_text(encoding='utf-8'))
+            except (OSError, ValueError):
+                resultado_xiii = {}
     error_xiii = ''
     exito_xiii = ''
     excluidos = []
@@ -22118,7 +22132,7 @@ def admin_decimo_tercero(request, ruc):
             error_xiii = str(exc)
 
     if request.method == 'POST' and request.POST.get('accion') == 'aprobar_generar_csv':
-        if not iess_job or iess_job.estado != IessDecimoTerceroJob.Estado.COMPLETADO or not iess_job.resultado:
+        if not iess_job or iess_job.estado != IessDecimoTerceroJob.Estado.COMPLETADO or not resultado_xiii:
             error_xiii = 'No hay resultados procesados pendientes de aprobación para este periodo.'
         elif request.POST.get('confirmacion') != 'APROBAR':
             error_xiii = 'Confirma expresamente la revisión antes de generar el CSV.'
@@ -22132,8 +22146,8 @@ def admin_decimo_tercero(request, ruc):
                 )
                 carpeta_aprobacion.mkdir(parents=True, exist_ok=True)
                 ruta_csv = carpeta_aprobacion / f'decimo_tercero_{anio_seleccionado}.csv'
-                ruta_csv.write_bytes(generar_csv(iess_job.resultado))
-                messages.success(request, f'CSV generado tras aprobación: {iess_job.resultado.get("incluidos", 0)} trabajador(es).')
+                ruta_csv.write_bytes(generar_csv(resultado_xiii))
+                messages.success(request, f'CSV generado tras aprobación: {resultado_xiii.get('incluidos', 0)} trabajador(es).')
                 return redirect(f'{request.path}?anio={anio_seleccionado}')
             except Exception as exc:
                 error_xiii = f'No se pudo generar el CSV: {exc}'
@@ -22169,8 +22183,8 @@ def admin_decimo_tercero(request, ruc):
             item.name for item in carpeta.glob('constancia_correo.*')
             if item.is_file() and item.suffix.lower() in {'.pdf', '.png', '.jpg', '.jpeg'}
         ] if carpeta.exists() else [],
-        'excluidos': (iess_job.resultado.get('excluidos', []) if iess_job and iess_job.resultado else excluidos),
-        'resultado_xiii': (iess_job.resultado if iess_job and iess_job.resultado else {}),
+        'excluidos': (resultado_xiii.get('excluidos', []) if resultado_xiii else excluidos),
+        'resultado_xiii': resultado_xiii,
         'iess_job': iess_job,
         'iess_credenciales': bool(str(cliente.cediess or '').strip() and str(cliente.claveiess or '').strip()),
     })
