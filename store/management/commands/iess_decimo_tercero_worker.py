@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 import shutil
@@ -255,8 +256,12 @@ class Command(BaseCommand):
         resultado = procesar_archivos_iess(
             rol, consolidado, job.anio, datos, ruc=cliente.ruccedcli
         )
+        resultado_path = rol_path.parent / f"resultado_iess_xiii_{job.pk}.json"
+        temporal_path = resultado_path.with_suffix(".json.tmp")
+        temporal_path.write_text(json.dumps(resultado, ensure_ascii=False), encoding="utf-8")
+        temporal_path.replace(resultado_path)
+
         job.refresh_from_db()
-        job.resultado = resultado
         job.estado = IessDecimoTerceroJob.Estado.COMPLETADO
         job.mensaje = (
             f"Datos listos para revisión: {resultado['incluidos']} trabajador(es) incluidos; "
@@ -265,8 +270,8 @@ class Command(BaseCommand):
         job.error_detalle = ""
         job.terminado_en = timezone.now()
         job.heartbeat_en = timezone.now()
-        job.save(update_fields=["resultado", "estado", "mensaje", "error_detalle", "terminado_en", "heartbeat_en"])
-        logger.info("Job IESS XIII %s listo para revisión manual.", job.pk)
+        job.save(update_fields=["estado", "mensaje", "error_detalle", "terminado_en", "heartbeat_en"])
+        logger.info("Job IESS XIII %s listo para revisión manual. Resultado=%s", job.pk, resultado_path)
 
     def update_message(self, job, message):
         IessDecimoTerceroJob.objects.filter(pk=job.pk).update(
