@@ -16,56 +16,47 @@
 </section>
 
 <section class="xiii-section">
-    <div class="xiii-section-title"><div><span class="admin-kicker">01 · Carga manual de reportes</span><h2>Archivos del IESS</h2><p>Selecciona desde tu computador los dos reportes Excel descargados del IESS. No necesitas iniciar sesión en el IESS para procesarlos.</p></div></div>
-    <form id="xiii-form" method="post" enctype="multipart/form-data" class="admin-card xiii-card">
-        {% csrf_token %}
-        <input type="hidden" name="accion" value="procesar_archivos">
-        <input type="hidden" name="anio" id="xiii-anio-hidden" value="{{ anio_actual }}">
-        <div class="xiii-grid xiii-grid-two">
-            <div class="xiii-upload">
-                <div class="xiii-icon"><i class="fi fi-rr-users"></i></div>
-                <h3>Rol actual de trabajadores</h3>
-                <p>Identificación, nombres, actividad sectorial, relación laboral y forma de pago.</p>
-                <label for="rol_iess">Elegir archivo Excel del rol</label>
-                <input id="rol_iess" name="rol_iess" type="file" accept=".xls,.xlsx" required>
-            </div>
-            <div class="xiii-upload">
-                <div class="xiii-icon"><i class="fi fi-rr-file-spreadsheet"></i></div>
-                <h3>Consolidado de planillas</h3>
-                <p>Sueldos y días reportados por cédula y periodo, desde diciembre hasta noviembre.</p>
-                <label for="consolidado_iess">Elegir archivo Excel consolidado</label>
-                <input id="consolidado_iess" name="consolidado_iess" type="file" accept=".xls,.xlsx" required>
-            </div>
-        </div>
+    <div class="xiii-section-title"><div><span class="admin-kicker">01 · Consulta automática</span><h2>Reportes del IESS</h2><p>El worker consulta el rol actual y el consolidado de planillas con las credenciales registradas en la ficha del cliente.</p></div></div>
+    <article class="admin-card xiii-card">
+        {% if iess_credenciales %}
+        <form method="post" action="{% url 'iess_decimo_tercero_iniciar' ruc=cliente.ruccedcli %}">
+            {% csrf_token %}<input type="hidden" name="anio" value="{{ anio_actual }}">
+            <button type="submit" class="xiii-button xiii-button-primary" {% if iess_job and iess_job.estado == 'PENDIENTE' or iess_job and iess_job.estado == 'PROCESANDO' %}disabled{% endif %}><i class="fi fi-rr-cloud-download"></i> Consultar IESS automáticamente</button>
+        </form>
+        {% else %}<div class="xiii-message xiii-error">El cliente no tiene credenciales IESS configuradas en su ficha.</div>{% endif %}
+        {% if iess_job %}
+        <div class="xiii-message {% if iess_job.estado == 'ERROR' %}xiii-error{% else %}xiii-success{% endif %}">
+            <strong>Estado: {{ iess_job.get_estado_display }}</strong><br>{{ iess_job.mensaje }}
+            {% if iess_job.error_detalle %}<p>{{ iess_job.error_detalle }}</p>{% endif %}
+        </div>{% endif %}
         <div class="xiii-rules">
-            <div><strong>Identificación</strong><span>El cruce se realiza exclusivamente por número de cédula.</span></div>
+            <div><strong>Identificación</strong><span>El cruce se realiza exclusivamente por cédula.</span></div>
             <div><strong>Trabajadores nuevos</strong><span>Se excluyen si no tienen registros en el consolidado del periodo.</span></div>
-            <div><strong>Jornada parcial</strong><span>Se identifica por la relación 16 y se calculan horas semanales según el promedio de días reportados.</span></div>
-            <div><strong>Datos complementarios</strong><span>Sexo y mensualización se toman de la ficha del trabajador en TotalCounts.</span></div>
+            <div><strong>Jornada parcial</strong><span>Se calcula según los días registrados en las planillas.</span></div>
+            <div><strong>Revisión humana</strong><span>El CSV no se genera hasta que confirmes la revisión.</span></div>
         </div>
-        <div class="xiii-actions"><button type="submit" class="xiii-button xiii-button-primary"><i class="fi fi-rr-calculator"></i> Procesar los dos Excel y generar CSV</button><span class="xiii-note">Selecciona ambos archivos y pulsa Procesar. Se validarán y guardarán los originales antes de generar el CSV del periodo.</span></div>
-    </form>
+    </article>
 </section>
 
 <section class="xiii-section">
-    <div class="xiii-section-title"><div><span class="admin-kicker">02 · Resultado</span><h2>CSV para el Ministerio de Trabajo</h2><p>El archivo conserva las 13 columnas y el separador punto y coma del modelo oficial.</p></div></div>
+    <div class="xiii-section-title"><div><span class="admin-kicker">02 · Revisión previa</span><h2>Trabajadores procesados</h2><p>Verifica cédulas, nombres, valores y exclusiones antes de aprobar el archivo del Ministerio.</p></div></div>
     <article class="admin-card xiii-card">
-        <div class="xiii-history-head"><div><h3>Archivo del periodo {{ anio_actual }}</h3><p>Los archivos originales y el CSV generado se guardan en CLIENTE / laboral / XIII / AÑO.</p></div><span class="xiii-count">{{ registros|length }} archivo(s)</span></div>
+        {% if resultado_xiii.filas %}
+        <div class="xiii-history-head"><div><h3>{{ resultado_xiii.incluidos }} trabajador(es) incluidos</h3><p>Periodo: {{ resultado_xiii.periodos }}. El CSV no se genera hasta tu aprobación.</p></div></div>
+        <div class="xiii-files" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:11px;min-width:850px">
+            <thead><tr><th style="text-align:left;padding:9px">Cédula</th><th style="text-align:left;padding:9px">Nombres</th><th style="text-align:left;padding:9px">Apellidos</th><th style="text-align:right;padding:9px">Total ganado</th><th style="text-align:right;padding:9px">Días</th><th style="text-align:center;padding:9px">Jornada parcial</th><th style="text-align:center;padding:9px">Horas</th><th style="text-align:center;padding:9px">Mensualiza</th></tr></thead>
+            <tbody>{% for fila in resultado_xiii.filas %}<tr><td style="padding:9px">{{ fila.0 }}</td><td style="padding:9px">{{ fila.1 }}</td><td style="padding:9px">{{ fila.2 }}</td><td style="padding:9px;text-align:right">{{ fila.5 }}</td><td style="padding:9px;text-align:right">{{ fila.6 }}</td><td style="padding:9px;text-align:center">{{ fila.8 }}</td><td style="padding:9px;text-align:center">{{ fila.9 }}</td><td style="padding:9px;text-align:center">{{ fila.12 }}</td></tr>{% endfor %}</tbody>
+        </table></div>
+        {% if resultado_xiii.excluidos %}<div class="xiii-excluded"><strong>Trabajadores excluidos ({{ resultado_xiii.excluidos|length }})</strong>{% for item in resultado_xiii.excluidos %}<div><span>{{ item.cedula }}</span><span>{{ item.nombre }}</span><small>{{ item.motivo }}</small></div>{% endfor %}</div>{% endif %}
         {% if csv_disponible %}
-        <a class="xiii-button xiii-button-primary" href="{% url 'admin_decimo_tercero_descargar' ruc=cliente.ruccedcli %}?anio={{ anio_actual }}"><i class="fi fi-rr-download"></i> Descargar CSV generado</a>
-        {% endif %}
-        {% if excluidos %}
-        <div class="xiii-excluded">
-            <strong>Trabajadores excluidos del CSV</strong>
-            <p>Estas cédulas no tienen registros en el consolidado del periodo.</p>
-            {% for item in excluidos %}<div><span>{{ item.cedula }}</span><span>{{ item.nombre }}</span><small>Sin registros en el consolidado IESS</small></div>{% endfor %}
-        </div>
-        {% endif %}
-        {% if registros %}
-        <div class="xiii-files">{% for item in registros %}<div class="xiii-file-row"><i class="fi fi-rr-file"></i><span>{{ item.nombre }}</span><small>{{ item.tamano|filesizeformat }}</small></div>{% endfor %}</div>
-        {% else %}
-        <div class="xiii-empty"><i class="fi fi-rr-folder-open"></i><strong>No hay archivos registrados para este año</strong><span>Sube los dos Excel del IESS para iniciar el proceso.</span></div>
-        {% endif %}
+        <a class="xiii-button xiii-button-primary" href="{% url 'admin_decimo_tercero_descargar' ruc=cliente.ruccedcli %}?anio={{ anio_actual }}"><i class="fi fi-rr-download"></i> Descargar CSV aprobado</a>
+        {% elif iess_job and iess_job.estado == 'COMPLETADO' %}
+        <form method="post" class="xiii-actions">{% csrf_token %}<input type="hidden" name="accion" value="aprobar_generar_csv"><input type="hidden" name="anio" value="{{ anio_actual }}">
+            <label style="display:flex;gap:8px;align-items:center;font-size:12px"><input type="checkbox" name="confirmacion" value="APROBAR" required> Confirmo que revisé y apruebo los datos para generar el CSV.</label>
+            <button type="submit" class="xiii-button xiii-button-primary"><i class="fi fi-rr-check"></i> Aprobar y generar CSV</button>
+        </form>{% endif %}
+        {% else %}<div class="xiii-empty"><i class="fi fi-rr-users"></i><strong>Aún no hay resultados para revisar</strong><span>Inicia la consulta automática al IESS para obtener los reportes.</span></div>{% endif %}
+        {% if registros %}<div class="xiii-files">{% for item in registros %}<div class="xiii-file-row"><i class="fi fi-rr-file"></i><span>{{ item.nombre }}</span><small>{{ item.tamano|filesizeformat }}</small></div>{% endfor %}</div>{% endif %}
     </article>
 </section>
 
