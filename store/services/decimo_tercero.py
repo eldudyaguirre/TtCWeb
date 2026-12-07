@@ -232,6 +232,9 @@ def procesar_archivos_iess(rol_upload, consolidado_upload, anio, datos_trabajado
             continue
 
         nombres, apellidos = _split_person_name(nombre)
+        # El archivo de carga del Ministerio de Trabajo no admite la letra Ñ.
+        nombres = nombres.replace("Ñ", "N").replace("ñ", "n")
+        apellidos = apellidos.replace("Ñ", "N").replace("ñ", "n")
         ocupacion = _text(_get(row, rol_map, "Actividad Sectorial"))
         relacion = _text(_get(row, rol_map, "Relación de Trabajo")).upper()
         deposito = _text(_get(row, rol_map, "Forma Pago")).upper() or "P"
@@ -241,7 +244,7 @@ def procesar_archivos_iess(rol_upload, consolidado_upload, anio, datos_trabajado
 
         total_ganado = sum((item["sueldo"] for item in meses.values()), Decimal("0"))
         dias_periodo = sum((item["dias"] for item in meses.values()), Decimal("0"))
-        dias_laborados = sum((item["dias"] for item in meses.values()), Decimal("0"))
+        dias_laborados = dias_periodo
         es_parcial = JORNADA_PARCIAL in relacion
         mensualiza = CONSTRUCCION_MENSUALIZA in relacion
         horas = ""
@@ -250,6 +253,10 @@ def procesar_archivos_iess(rol_upload, consolidado_upload, anio, datos_trabajado
             promedio_dias = dias_periodo / Decimal(len(meses))
             horas = int((promedio_dias * Decimal(40) / Decimal(30)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
             marca_parcial = "X"
+            # Con los 12 períodos del ciclo anual, el trabajador parcial se
+            # reporta con 360 días; la jornada se detalla en la columna de horas.
+            if len(meses) == 12:
+                dias_laborados = Decimal("360")
 
         filas.append([
             cedula, nombres, apellidos, sexo, ocupacion,
