@@ -22164,7 +22164,7 @@ def admin_decimo_tercero(request, ruc):
                 if nombre_base == 'ministerio':
                     pdf_guardado_path = ruta_guardada
 
-            if pdf_guardado_path and request.POST.get('enviar_pdf_cliente') == 'si' and not es_domestica:
+            if pdf_guardado_path and request.POST.get('enviar_pdf_cliente') == 'si':
                 destinatario = (cliente.corelectr or '').strip().lower()
                 try:
                     validate_email(destinatario)
