@@ -22131,8 +22131,76 @@ def admin_decimo_tercero(request, ruc):
         except Exception as exc:
             error_xiii = str(exc)
 
+    # Modalidad manual: permite procesar los Excel descargados fuera del portal
+    # para clientes ocasionales o cuando no se puede automatizar la consulta IESS.
+    manual_resultado_path = (
+        data_root() / str(cliente.ruccedcli).strip()
+        / 'laboral' / 'XIII' / str(anio_seleccionado)
+        / f'resultado_manual_xiii_{anio_seleccionado}.json'
+    )
+    manual_resultado = {}
+    if not resultado_xiii and manual_resultado_path.is_file():
+        try:
+            manual_resultado = json.loads(manual_resultado_path.read_text(encoding='utf-8'))
+            resultado_xiii = manual_resultado
+        except (OSError, ValueError):
+            manual_resultado = {}
+
+    if request.method == 'POST' and request.POST.get('accion') == 'procesar_archivos':
+        rol = request.FILES.get('rol_iess')
+        consolidado = request.FILES.get('consolidado_iess')
+        if not rol or not consolidado:
+            error_xiii = 'Selecciona los dos archivos Excel descargados del IESS.'
+        elif any(Path(upload.name).suffix.lower() not in {'.xls', '.xlsx'} for upload in (rol, consolidado)):
+            error_xiii = 'Formato no válido. Selecciona únicamente archivos Excel .xls o .xlsx.'
+        elif any(upload.size <= 0 or upload.size > 25 * 1024 * 1024 for upload in (rol, consolidado)):
+            error_xiii = 'Cada archivo debe tener contenido y pesar como máximo 25 MB.'
+        else:
+            try:
+                from .views import _cliente_db
+                from .services.decimo_tercero import obtener_cedulas_rol, procesar_archivos_iess
+                cedulas = obtener_cedulas_rol(rol)
+                datos_trabajadores = {}
+                if cedulas:
+                    marcadores = ','.join(['%s'] * len(cedulas))
+                    with _cliente_db(cliente).cursor() as cursor:
+                        cursor.execute(
+                            f"""SELECT TRIM(cedula::text), sexo
+                                FROM trabajadores
+                                WHERE TRIM(cedula::text) IN ({marcadores})""",
+                            cedulas,
+                        )
+                        datos_trabajadores = {
+                            str(row[0]).strip(): {'sexo': row[1]}
+                            for row in cursor.fetchall()
+                        }
+                rol.seek(0)
+                consolidado.seek(0)
+                resultado = procesar_archivos_iess(
+                    rol, consolidado, anio_seleccionado, datos_trabajadores,
+                    ruc=cliente.ruccedcli,
+                )
+                carpeta_manual = manual_resultado_path.parent
+                carpeta_manual.mkdir(parents=True, exist_ok=True)
+                for upload, base in ((rol, 'rol_iess_manual'), (consolidado, 'consolidado_iess_manual')):
+                    upload.seek(0)
+                    extension = Path(upload.name).suffix.lower()
+                    (carpeta_manual / f'{base}{extension}').write_bytes(upload.read())
+                temporal = manual_resultado_path.with_suffix('.json.tmp')
+                temporal.write_text(json.dumps(resultado, ensure_ascii=False), encoding='utf-8')
+                temporal.replace(manual_resultado_path)
+                resultado_xiii = resultado
+                manual_resultado = resultado
+                messages.success(
+                    request,
+                    f"Archivos procesados correctamente: {resultado.get('incluidos', 0)} trabajador(es) incluidos. Revisa los resultados y aprueba el CSV.",
+                )
+                return redirect(f'{request.path}?anio={anio_seleccionado}')
+            except Exception as exc:
+                error_xiii = f'No se pudieron procesar los Excel: {type(exc).__name__}: {exc}'
+
     if request.method == 'POST' and request.POST.get('accion') == 'aprobar_generar_csv':
-        if not iess_job or iess_job.estado != IessDecimoTerceroJob.Estado.COMPLETADO or not resultado_xiii:
+        if not resultado_xiii or not (manual_resultado or (iess_job and iess_job.estado == IessDecimoTerceroJob.Estado.COMPLETADO)):
             error_xiii = 'No hay resultados procesados pendientes de aprobación para este periodo.'
         elif request.POST.get('confirmacion') != 'APROBAR':
             error_xiii = 'Confirma expresamente la revisión antes de generar el CSV.'
@@ -22147,7 +22215,7 @@ def admin_decimo_tercero(request, ruc):
                 carpeta_aprobacion.mkdir(parents=True, exist_ok=True)
                 ruta_csv = carpeta_aprobacion / f'decimo_tercero_{anio_seleccionado}.csv'
                 ruta_csv.write_bytes(generar_csv(resultado_xiii))
-                messages.success(request, f'CSV generado tras aprobación: {resultado_xiii.get('incluidos', 0)} trabajador(es).')
+                messages.success(request, f"CSV generado tras aprobación: {resultado_xiii.get('incluidos', 0)} trabajador(es).")
                 return redirect(f'{request.path}?anio={anio_seleccionado}')
             except Exception as exc:
                 error_xiii = f'No se pudo generar el CSV: {exc}'
