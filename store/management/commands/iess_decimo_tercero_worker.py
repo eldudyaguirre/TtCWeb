@@ -236,21 +236,37 @@ class Command(BaseCommand):
             raise RuntimeError("No se encontraron los selectores de Alcance y Tipo de Planilla.")
         selects.nth(0).select_option(label="Consolidado")
         selects.nth(1).select_option(label="Todos")
-        inputs = page.locator("input[type='text'], input:not([type])")
-        if inputs.count() < 2:
-            raise RuntimeError("No se encontraron los campos del periodo de planillas.")
-        # En la consulta de planillas el último par de campos corresponde a Desde/Hasta.
-        inputs.nth(inputs.count() - 2).fill(f"{job.anio - 1}-12")
-        inputs.last.fill(f"{job.anio}-11")
-        aceptar = page.locator(
-            "input[type=submit][value*='Aceptar' i], input[type=button][value*='Aceptar' i], "
-            "button:has-text('Aceptar'), a:has-text('Aceptar')"
-        )
-        if not aceptar.count():
-            raise RuntimeError("No se encontró el botón Aceptar de la consulta consolidada.")
-        aceptar.first.click()
-        page.wait_for_load_state("domcontentloaded")
-        page.wait_for_timeout(1600)
+        # Usar los IDs reales del formulario JSF. No seleccionar por posición:
+        # el formulario también contiene otros campos de texto (por ejemplo cédula).
+        desde = page.locator("input#consultaPlanillasForm\\:calendarioDesde")
+        hasta = page.locator("input#consultaPlanillasForm\\:calendarioHasta")
+        if desde.count() != 1 or hasta.count() != 1:
+            diagnostico = self.capture_page_diagnostics(page, cliente, job, "consolidado_sin_periodo")
+            raise RuntimeError(
+                "No se identificaron exactamente los campos Desde/Hasta del consolidado. "
+                f"Se guardó diagnóstico del formulario en: {diagnostico}"
+            )
+
+        periodo_desde = f"{job.anio - 1}-12"
+        periodo_hasta = f"{job.anio}-11"
+        desde.fill(periodo_desde)
+        hasta.fill(periodo_hasta)
+
+        # Confirmar que el portal recibió ambos valores antes de enviar el formulario.
+        if desde.input_value().strip() != periodo_desde or hasta.input_value().strip() != periodo_hasta:
+            raise RuntimeError("No se pudieron completar correctamente los periodos Desde/Hasta del consolidado.")
+
+        aceptar = page.locator("#consultaPlanillasForm\\:btnConsultar")
+        if aceptar.count() != 1:
+            diagnostico = self.capture_page_diagnostics(page, cliente, job, "consolidado_sin_aceptar")
+            raise RuntimeError(
+                "No se identificó el botón Aceptar de la consulta consolidada. "
+                f"Se guardó diagnóstico del formulario en: {diagnostico}"
+            )
+        aceptar.click()
+        page.wait_for_timeout(2500)
+        # El IESS procesa esta consulta mediante Ajax4JSF; esperar la respuesta
+        # del formulario en vez de depender de una navegación completa.
         excel = page.get_by_role("link", name="XLS")
         if not excel.count():
             excel = page.locator("a, button").filter(has_text="XLS")
