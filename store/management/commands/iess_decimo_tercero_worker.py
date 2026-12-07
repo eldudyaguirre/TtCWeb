@@ -323,7 +323,7 @@ class Command(BaseCommand):
             raise RuntimeError(f"El IESS no entregó un Excel válido para {base_name}.")
         folder = (
             data_root() / str(cliente.ruccedcli).strip()
-            / "laboral" / "XIII" / str(job.anio)
+            / "laboral" / ("XIII_DOMESTICA" if job.modalidad == "DOMESTICA" else "XIII") / str(job.anio)
         )
         folder.mkdir(parents=True, exist_ok=True)
         destination = folder / f"{base_name}{extension}"
