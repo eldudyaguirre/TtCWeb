@@ -22273,15 +22273,57 @@ def admin_decimo_tercero(request, ruc):
             error_xiii = 'Confirma expresamente la revisión antes de generar el CSV.'
         else:
             try:
+                # La aprobación recibe también los campos de revisión del mismo
+                # formulario; así no se pierden cambios al aprobar directamente.
+                resultado_aprobacion = json.loads(
+                    resultado_origen_path.read_text(encoding='utf-8')
+                )
+                filas_aprobacion = resultado_aprobacion.get('filas', [])
+                for indice, fila in enumerate(filas_aprobacion):
+                    prefijo = f'fila_{indice}_'
+                    fila[1] = request.POST.get(prefijo + 'nombres', fila[1]).strip()
+                    fila[2] = request.POST.get(prefijo + 'apellidos', fila[2]).strip()
+                    sexo = request.POST.get(prefijo + 'sexo', fila[3]).strip().upper()
+                    if sexo not in {'', 'M', 'F'}:
+                        raise ValueError(f'Fila {indice + 1}: el sexo debe ser M, F o quedar vacío.')
+                    fila[3] = sexo
+                    fila[4] = request.POST.get(prefijo + 'ocupacion', fila[4]).strip()
+                    for campo, etiqueta in ((5, 'total ganado'), (6, 'días laborados'), (9, 'horas semanales')):
+                        valor = request.POST.get(prefijo + str(campo), fila[campo]).strip().replace(',', '.')
+                        if valor:
+                            try:
+                                numero = Decimal(valor)
+                                if not numero.is_finite() or numero < 0:
+                                    raise InvalidOperation
+                            except (InvalidOperation, ValueError):
+                                raise ValueError(f'Fila {indice + 1}: {etiqueta} debe ser un número válido no negativo.')
+                        fila[campo] = valor
+                    deposito = request.POST.get(prefijo + 'deposito', fila[7]).strip().upper()
+                    if deposito and deposito not in {'P', 'A', 'RP', 'RA'}:
+                        raise ValueError(f'Fila {indice + 1}: tipo de depósito no válido.')
+                    fila[7] = deposito
+                    for campo in (8, 12):
+                        valor = request.POST.get(prefijo + str(campo), fila[campo]).strip().upper()
+                        if valor not in {'', 'X'}:
+                            raise ValueError(f'Fila {indice + 1}: usa X o deja el campo vacío.')
+                        fila[campo] = valor
+                    fila[10] = ''
+                    fila[11] = ''
                 from .services.archivos.storage import data_root
                 from .services.decimo_tercero import generar_csv
+                # Persistir la revisión aprobada antes de generar el archivo.
+                resultado_origen_path.write_text(
+                    json.dumps(resultado_aprobacion, ensure_ascii=False),
+                    encoding='utf-8',
+                )
+                resultado_xiii = resultado_aprobacion
                 carpeta_aprobacion = (
                     data_root() / str(cliente.ruccedcli).strip()
                     / 'laboral' / 'XIII' / str(anio_seleccionado)
                 )
                 carpeta_aprobacion.mkdir(parents=True, exist_ok=True)
                 ruta_csv = carpeta_aprobacion / f'decimo_tercero_{anio_seleccionado}.csv'
-                ruta_csv.write_bytes(generar_csv(resultado_xiii))
+                ruta_csv.write_bytes(generar_csv(resultado_aprobacion))
                 messages.success(request, f"CSV generado tras aprobación: {resultado_xiii.get('incluidos', 0)} trabajador(es).")
                 return redirect(f'{request.path}?anio={anio_seleccionado}')
             except Exception as exc:
