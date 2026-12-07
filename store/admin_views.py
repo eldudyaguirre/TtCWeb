@@ -22075,6 +22075,10 @@ def admin_decimo_tercero(request, ruc):
         consolidado = request.FILES.get('consolidado_iess')
         if not rol or not consolidado:
             error_xiii = 'Selecciona los dos archivos Excel descargados del IESS.'
+        elif any(Path(upload.name).suffix.lower() not in {'.xls', '.xlsx'} for upload in (rol, consolidado)):
+            error_xiii = 'Formato no válido. Selecciona únicamente archivos Excel .xls o .xlsx.'
+        elif any(upload.size > 25 * 1024 * 1024 for upload in (rol, consolidado)):
+            error_xiii = 'Cada archivo debe pesar como máximo 25 MB.'
         else:
             try:
                 cedulas = []
