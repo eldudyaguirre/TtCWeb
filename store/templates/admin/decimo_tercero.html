@@ -132,6 +132,7 @@
             {% csrf_token %}
             <input type="hidden" name="accion" value="subir_documentos"><input type="hidden" name="modalidad" value="{{ modalidad }}">
             <input type="hidden" name="anio" value="{{ anio_actual }}">
+            <input type="hidden" name="enviar_pdf_cliente" value="no">
             <div class="xiii-grid xiii-grid-two">
                 <div class="xiii-upload">
                     <div class="xiii-icon"><i class="fi fi-rr-file-pdf"></i></div>
