@@ -22158,7 +22158,7 @@ def admin_decimo_tercero(request, ruc):
                         raise ValueError('El nombre del PDF del Ministerio no es válido.')
                 ruta_guardada = carpeta_documentos / nombre
                 ruta_guardada.write_bytes(archivo.read())
-                if campo == 'pdf_ministerio':
+                if nombre_base == 'ministerio':
                     pdf_guardado_path = ruta_guardada
 
             if pdf_guardado_path and request.POST.get('enviar_pdf_cliente') == 'si':
