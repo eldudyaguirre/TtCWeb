@@ -22168,7 +22168,7 @@ def admin_decimo_tercero(request, ruc):
                     raise ValueError(f'Fila {indice + 1}: el sexo debe ser M, F o quedar vacío.')
                 fila[3] = sexo
                 fila[4] = request.POST.get(prefijo + 'ocupacion', fila[4]).strip()
-                for campo, etiqueta in ((5, 'total ganado'), (6, 'días laborados'), (9, 'horas semanales'), (11, 'valor retenido')):
+                for campo, etiqueta in ((5, 'total ganado'), (6, 'días laborados'), (9, 'horas semanales')):
                     valor = request.POST.get(prefijo + str(campo), fila[campo]).strip().replace(',', '.')
                     if valor:
                         try:
@@ -22182,11 +22182,15 @@ def admin_decimo_tercero(request, ruc):
                 if deposito not in {'P', 'A', 'RP', 'RA'}:
                     raise ValueError(f'Fila {indice + 1}: tipo de depósito no válido.')
                 fila[7] = deposito
-                for campo in (8, 10, 12):
+                for campo in (8, 12):
                     valor = request.POST.get(prefijo + str(campo), fila[campo]).strip().upper()
                     if valor not in {'', 'X'}:
                         raise ValueError(f'Fila {indice + 1}: usa X o deja el campo vacío.')
                     fila[campo] = valor
+                # Reglas vigentes del formato: discapacidad y valor retenido
+                # se mantienen vacíos en todos los registros.
+                fila[10] = ''
+                fila[11] = ''
             resultado_edicion_path.write_text(json.dumps(resultado_edicion, ensure_ascii=False), encoding='utf-8')
             # Un CSV anterior deja de ser vigente cuando se modifica la revisión.
             csv_revision = resultado_edicion_path.parent / f'decimo_tercero_{anio_seleccionado}.csv'
