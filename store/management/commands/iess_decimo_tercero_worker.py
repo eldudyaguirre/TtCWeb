@@ -90,7 +90,8 @@ class Command(BaseCommand):
         job = IessDecimoTerceroJob.objects.select_related("cliente").get(pk=job_id)
         cliente = job.cliente
         usuario = str(cliente.cediess or "").strip()
-        clave = str(cliente.claveiess or "")
+        modalidad = job.modalidad or "GENERAL"
+        clave = str((cliente.iessdomestica if modalidad == "DOMESTICA" else cliente.claveiess) or "")
         if not usuario or not clave:
             self.fail(job, "El cliente no tiene usuario y clave IESS configurados.")
             return
@@ -101,9 +102,9 @@ class Command(BaseCommand):
             self.fail(job, "Playwright no está instalado en el entorno de TtCWeb.")
             return
 
-        profile_root = data_root() / "_iess_xiii_profiles"
+        profile_root = data_root() / ("_iess_xiii_domestica_profiles" if modalidad == "DOMESTICA" else "_iess_xiii_profiles")
         profile_root.mkdir(parents=True, exist_ok=True)
-        profile_dir = profile_root / f"iess_xiii_{job.pk}_{uuid.uuid4().hex}"
+        profile_dir = profile_root / f"iess_xiii_{modalidad.lower()}_{job.pk}_{uuid.uuid4().hex}"
         profile_dir.mkdir(parents=False, exist_ok=False)
         context = None
         try:
@@ -133,10 +134,10 @@ class Command(BaseCommand):
                 if page.locator("input[name='j_password']").count():
                     raise RuntimeError("El IESS no aceptó el acceso o mantiene visible el formulario de autenticación.")
 
-                self.update_message(job, "Consultando rol actual de trabajadores.")
+                self.update_message(job, "Consultando rol actual de trabajadoras domésticas." if modalidad == "DOMESTICA" else "Consultando rol actual de trabajadores.")
                 rol_path = self.download_rol(page, job, cliente)
 
-                self.update_message(job, "Consultando consolidado diciembre-noviembre.")
+                self.update_message(job, "Consultando consolidado doméstico diciembre-noviembre." if modalidad == "DOMESTICA" else "Consultando consolidado diciembre-noviembre.")
                 consolidado_path = self.download_consolidado(page, job, cliente)
 
                 context.close()
@@ -189,7 +190,7 @@ class Command(BaseCommand):
     def capture_page_diagnostics(self, page, cliente, job, label):
         folder = (
             data_root() / str(cliente.ruccedcli).strip()
-            / "laboral" / "XIII" / str(job.anio) / "diagnostico_iess"
+            / "laboral" / ("XIII_DOMESTICA" if job.modalidad == "DOMESTICA" else "XIII") / str(job.anio) / "diagnostico_iess"
         )
         folder.mkdir(parents=True, exist_ok=True)
         stem = f"{label}_job_{job.pk}"
@@ -354,7 +355,7 @@ class Command(BaseCommand):
         resultado = procesar_archivos_iess(
             rol, consolidado, job.anio, datos, ruc=cliente.ruccedcli
         )
-        resultado_path = rol_path.parent / f"resultado_iess_xiii_{job.pk}.json"
+        resultado_path = rol_path.parent / f"resultado_iess_xiii_{job.modalidad.lower()}_{job.pk}.json"
         temporal_path = resultado_path.with_suffix(".json.tmp")
         temporal_path.write_text(json.dumps(resultado, ensure_ascii=False), encoding="utf-8")
         temporal_path.replace(resultado_path)
