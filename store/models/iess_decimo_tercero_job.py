@@ -23,6 +23,7 @@ class IessDecimoTerceroJob(models.Model):
     heartbeat_en = models.DateTimeField(null=True, blank=True)
     terminado_en = models.DateTimeField(null=True, blank=True)
     error_detalle = models.TextField(blank=True)
+    resultado = models.JSONField(default=dict, blank=True)
 
     class Meta:
         db_table = "iess_decimo_tercero_jobs"
