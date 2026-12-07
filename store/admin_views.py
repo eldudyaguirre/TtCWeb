@@ -22065,18 +22065,44 @@ def admin_decimo_tercero(request, ruc):
 
     from .services.archivos.storage import data_root
     import json
+    carpeta_resultados = (
+        data_root() / str(cliente.ruccedcli).strip()
+        / 'laboral' / 'XIII' / str(anio_seleccionado)
+    )
+    resultado_path = (
+        carpeta_resultados / f'resultado_iess_xiii_{iess_job.pk}.json'
+        if iess_job else None
+    )
+    manual_resultado_path = carpeta_resultados / f'resultado_manual_xiii_{anio_seleccionado}.json'
+
+    # Automático y manual comparten la misma pantalla de revisión. Si existen
+    # ambos resultados, se presenta el último que fue procesado o actualizado.
+    candidatos_resultado = []
+    if (
+        resultado_path
+        and iess_job.estado == IessDecimoTerceroJob.Estado.COMPLETADO
+        and resultado_path.is_file()
+    ):
+        candidatos_resultado.append(resultado_path)
+    if manual_resultado_path.is_file():
+        candidatos_resultado.append(manual_resultado_path)
+
+    resultado_origen_path = (
+        max(candidatos_resultado, key=lambda path: path.stat().st_mtime_ns)
+        if candidatos_resultado else None
+    )
     resultado_xiii = {}
-    if iess_job:
-        resultado_path = (
-            data_root() / str(cliente.ruccedcli).strip()
-            / 'laboral' / 'XIII' / str(anio_seleccionado)
-            / f'resultado_iess_xiii_{iess_job.pk}.json'
-        )
-        if resultado_path.is_file():
-            try:
-                resultado_xiii = json.loads(resultado_path.read_text(encoding='utf-8'))
-            except (OSError, ValueError):
-                resultado_xiii = {}
+    if resultado_origen_path:
+        try:
+            resultado_xiii = json.loads(resultado_origen_path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            resultado_xiii = {}
+            resultado_origen_path = None
+    manual_resultado = (
+        resultado_xiii
+        if resultado_origen_path == manual_resultado_path
+        else {}
+    )
     error_xiii = ''
     exito_xiii = ''
     excluidos = []
@@ -22131,29 +22157,9 @@ def admin_decimo_tercero(request, ruc):
         except Exception as exc:
             error_xiii = str(exc)
 
-    # Modalidad manual: permite procesar los Excel descargados fuera del portal
-    # para clientes ocasionales o cuando no se puede automatizar la consulta IESS.
-    manual_resultado_path = (
-        data_root() / str(cliente.ruccedcli).strip()
-        / 'laboral' / 'XIII' / str(anio_seleccionado)
-        / f'resultado_manual_xiii_{anio_seleccionado}.json'
-    )
-    manual_resultado = {}
-    if not resultado_xiii and manual_resultado_path.is_file():
-        try:
-            manual_resultado = json.loads(manual_resultado_path.read_text(encoding='utf-8'))
-            resultado_xiii = manual_resultado
-        except (OSError, ValueError):
-            manual_resultado = {}
-
-    if request.method == 'POST' and request.POST.get('accion') == 'guardar_revision_xiii':
-        # Los resultados automáticos pertenecen al job; los manuales al periodo.
-        resultado_edicion_path = (
-            data_root() / str(cliente.ruccedcli).strip()
-            / 'laboral' / 'XIII' / str(anio_seleccionado)
-            / (f'resultado_iess_xiii_{iess_job.pk}.json' if iess_job and iess_job.estado == IessDecimoTerceroJob.Estado.COMPLETADO and resultado_path.is_file()
-               else f'resultado_manual_xiii_{anio_seleccionado}.json')
-        )
+    # La ruta elegida identifica el resultado activo para guardar la revisión.\n\n    if request.method == 'POST' and request.POST.get('accion') == 'guardar_revision_xiii':
+        # Guardar sobre el mismo origen que se está mostrando, sea automático o manual.
+        resultado_edicion_path = resultado_origen_path
         try:
             if not resultado_edicion_path.is_file():
                 raise ValueError('No existe un resultado procesado para editar.')
@@ -22179,7 +22185,7 @@ def admin_decimo_tercero(request, ruc):
                             raise ValueError(f'Fila {indice + 1}: {etiqueta} debe ser un número válido no negativo.')
                     fila[campo] = valor
                 deposito = request.POST.get(prefijo + 'deposito', fila[7]).strip().upper()
-                if deposito not in {'P', 'A', 'RP', 'RA'}:
+                if deposito and deposito not in {'P', 'A', 'RP', 'RA'}:
                     raise ValueError(f'Fila {indice + 1}: tipo de depósito no válido.')
                 fila[7] = deposito
                 for campo in (8, 12):
@@ -22257,7 +22263,7 @@ def admin_decimo_tercero(request, ruc):
                 error_xiii = f'No se pudieron procesar los Excel: {type(exc).__name__}: {exc}'
 
     if request.method == 'POST' and request.POST.get('accion') == 'aprobar_generar_csv':
-        if not resultado_xiii or not (manual_resultado or (iess_job and iess_job.estado == IessDecimoTerceroJob.Estado.COMPLETADO)):
+        if not resultado_xiii or not resultado_origen_path or not resultado_origen_path.is_file():
             error_xiii = 'No hay resultados procesados pendientes de aprobación para este periodo.'
         elif request.POST.get('confirmacion') != 'APROBAR':
             error_xiii = 'Confirma expresamente la revisión antes de generar el CSV.'
