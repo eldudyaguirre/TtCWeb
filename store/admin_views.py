@@ -22117,7 +22117,7 @@ def admin_decimo_tercero(request, ruc):
         from .services.archivos.storage import data_root
         carpeta_documentos = (
             data_root() / str(cliente.ruccedcli).strip()
-            / 'laboral' / 'XIII' / str(anio_seleccionado)
+            / 'laboral' / carpeta_modalidad / str(anio_seleccionado)
         )
         documentos_subidos = [
             ('pdf_ministerio', 'ministerio', {'.pdf'}, 'PDF del Ministerio de Trabajo'),
@@ -22278,7 +22278,7 @@ def admin_decimo_tercero(request, ruc):
             resultado_xiii = resultado_edicion
             manual_resultado = resultado_edicion if 'resultado_manual' in str(resultado_edicion_path) else manual_resultado
             messages.success(request, 'Cambios guardados. Revisa nuevamente la información antes de generar el CSV.')
-            return redirect(f'{request.path}?anio={anio_seleccionado}')
+            return redirect(f'{request.path}?anio={anio_seleccionado}&modalidad={modalidad.lower()}')
         except Exception as exc:
             error_xiii = f'No se pudieron guardar los cambios: {exc}'
 
@@ -22335,7 +22335,7 @@ def admin_decimo_tercero(request, ruc):
                     request,
                     f"Archivos procesados correctamente: {resultado.get('incluidos', 0)} trabajador(es) incluidos. Revisa los resultados y aprueba el CSV.",
                 )
-                return redirect(f'{request.path}?anio={anio_seleccionado}')
+                return redirect(f'{request.path}?anio={anio_seleccionado}&modalidad={modalidad.lower()}')
             except Exception as exc:
                 error_xiii = f'No se pudieron procesar los Excel: {type(exc).__name__}: {exc}'
 
@@ -22392,20 +22392,20 @@ def admin_decimo_tercero(request, ruc):
                 resultado_xiii = resultado_aprobacion
                 carpeta_aprobacion = (
                     data_root() / str(cliente.ruccedcli).strip()
-                    / 'laboral' / 'XIII' / str(anio_seleccionado)
+                    / 'laboral' / carpeta_modalidad / str(anio_seleccionado)
                 )
                 carpeta_aprobacion.mkdir(parents=True, exist_ok=True)
                 ruta_csv = carpeta_aprobacion / f'decimo_tercero_{anio_seleccionado}.csv'
                 ruta_csv.write_bytes(generar_csv(resultado_aprobacion))
                 messages.success(request, f"CSV generado tras aprobación: {resultado_xiii.get('incluidos', 0)} trabajador(es).")
-                return redirect(f'{request.path}?anio={anio_seleccionado}')
+                return redirect(f'{request.path}?anio={anio_seleccionado}&modalidad={modalidad.lower()}')
             except Exception as exc:
                 error_xiii = f'No se pudo generar el CSV: {exc}'
 
     from .services.archivos.storage import data_root
     carpeta = (
         data_root() / str(cliente.ruccedcli).strip()
-        / 'laboral' / 'XIII' / str(anio_seleccionado)
+        / 'laboral' / carpeta_modalidad / str(anio_seleccionado)
     )
     excluidos = request.session.get('xiii_excluidos', {}).get(str(anio_seleccionado), [])
     registros = []
