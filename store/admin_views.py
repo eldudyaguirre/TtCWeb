@@ -22069,6 +22069,47 @@ def admin_decimo_tercero(request, ruc):
     error_xiii = ''
     exito_xiii = ''
     excluidos = []
+    if request.method == 'POST' and request.POST.get('accion') == 'subir_documentos':
+        from .services.archivos.storage import data_root
+        carpeta_documentos = (
+            data_root() / str(cliente.ruccedcli).strip()
+            / 'laboral' / 'XIII' / str(anio_seleccionado)
+        )
+        documentos_subidos = [
+            ('pdf_ministerio', 'ministerio_trabajo.pdf', {'.pdf'}, 'PDF del Ministerio de Trabajo'),
+            ('constancia_correo', 'constancia_correo', {'.pdf', '.png', '.jpg', '.jpeg'}, 'Constancia del correo electrónico'),
+        ]
+        pendientes = []
+        try:
+            for campo, nombre_base, extensiones, etiqueta in documentos_subidos:
+                archivo = request.FILES.get(campo)
+                if not archivo:
+                    continue
+                extension = Path(archivo.name).suffix.lower()
+                if extension not in extensiones:
+                    permitidas = ', '.join(sorted(extensiones))
+                    raise ValueError(f'{etiqueta}: formato no permitido. Usa {permitidas}.')
+                if archivo.size <= 0:
+                    raise ValueError(f'{etiqueta}: el archivo está vacío.')
+                if archivo.size > 15 * 1024 * 1024:
+                    raise ValueError(f'{etiqueta}: el tamaño máximo permitido es 15 MB.')
+                if extension == '.pdf':
+                    contenido = archivo.read()
+                    archivo.seek(0)
+                    if not contenido.startswith(b'%PDF-'):
+                        raise ValueError(f'{etiqueta}: el archivo no parece ser un PDF válido.')
+                pendientes.append((archivo, nombre_base, extension, etiqueta))
+            if not pendientes:
+                raise ValueError('Selecciona al menos uno de los documentos para cargar.')
+            carpeta_documentos.mkdir(parents=True, exist_ok=True)
+            for archivo, nombre_base, extension, etiqueta in pendientes:
+                nombre = nombre_base if nombre_base.endswith(extension) else nombre_base + extension
+                (carpeta_documentos / nombre).write_bytes(archivo.read())
+            messages.success(request, 'Documentos del Ministerio de Trabajo y constancia de correo guardados correctamente.')
+            return redirect(f'{request.path}?anio={anio_seleccionado}')
+        except Exception as exc:
+            error_xiii = str(exc)
+
     if request.method == 'POST' and request.POST.get('accion') == 'procesar_archivos':
 
         rol = request.FILES.get('rol_iess')
@@ -22170,6 +22211,11 @@ def admin_decimo_tercero(request, ruc):
         'error_xiii': error_xiii,
         'exito_xiii': exito_xiii,
         'csv_disponible': (carpeta / f'decimo_tercero_{anio_seleccionado}.csv').exists(),
+        'pdf_ministerio_disponible': (carpeta / 'ministerio_trabajo.pdf').is_file(),
+        'constancias_correo': [
+            item.name for item in carpeta.glob('constancia_correo.*')
+            if item.is_file() and item.suffix.lower() in {'.pdf', '.png', '.jpg', '.jpeg'}
+        ] if carpeta.exists() else [],
         'excluidos': excluidos,
         'iess_job': iess_job,
         'iess_credenciales': bool(str(cliente.cediess or '').strip() and str(cliente.claveiess or '').strip()),
@@ -22198,3 +22244,32 @@ def admin_decimo_tercero_descargar(request, ruc):
         filename=ruta.name,
         content_type='text/csv; charset=utf-8',
     )
+
+
+@admin_required
+def admin_decimo_tercero_documento(request, ruc, tipo):
+    """Descarga los documentos de respaldo del Décimo Tercero del año seleccionado."""
+    cliente = get_object_or_404(Cliente, pk=ruc)
+    try:
+        anio = int(request.GET.get('anio'))
+    except (TypeError, ValueError):
+        raise Http404('Año inválido.')
+    if not 2000 <= anio <= 2100:
+        raise Http404('Año inválido.')
+
+    from .services.archivos.storage import data_root
+    carpeta = (
+        data_root() / str(cliente.ruccedcli).strip()
+        / 'laboral' / 'XIII' / str(anio)
+    )
+    permitidos = {
+        'ministerio': ['ministerio_trabajo.pdf'],
+        'correo': ['constancia_correo.pdf', 'constancia_correo.png', 'constancia_correo.jpg', 'constancia_correo.jpeg'],
+    }
+    if tipo not in permitidos:
+        raise Http404('Documento no válido.')
+    ruta = next((carpeta / nombre for nombre in permitidos[tipo] if (carpeta / nombre).is_file()), None)
+    if not ruta:
+        raise Http404('El documento solicitado no está disponible.')
+    mime = 'application/pdf' if ruta.suffix.lower() == '.pdf' else ('image/png' if ruta.suffix.lower() == '.png' else 'image/jpeg')
+    return FileResponse(ruta.open('rb'), as_attachment=True, filename=ruta.name, content_type=mime)
