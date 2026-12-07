@@ -58,3 +58,37 @@ class DecimoTerceroIessTests(SimpleTestCase):
         self.assertEqual(por_cedula["0100000001"][6], "27")
         self.assertEqual(por_cedula["0100000001"][12], "X")
         self.assertEqual(por_cedula["0100000002"][12], "")
+
+    def test_normaliza_enie_y_asigna_360_dias_a_parcial_con_12_periodos(self):
+        rol = excel_upload([
+            ["N°", "Nombre", "Cédula", "Actividad", "Actividad Sectorial", "Relación de Trabajo", "Forma Pago"],
+            [1, "PEÑA MUÑOZ JOSÉ", "0100000003", "EMPLEADO", "123", "16-CTTO TIEMPO Y/O JORNADA PARCIAL", "P"],
+        ], "rol.xlsx")
+        periodos = [["", "2025-12", "0100000003", "PEÑA MUÑOZ JOSÉ", "16", 100, 15]]
+        for mes in range(1, 12):
+            periodos.append([
+                "", f"2026-{mes:02d}", "0100000003",
+                "PEÑA MUÑOZ JOSÉ", "16", 100, 15,
+            ])
+        consolidado = excel_upload([
+            ["", "Consolidado de Planillas"],
+            ["", "Periodo", "Cédula", "Nombre", "Rel. Trabajo", "Sueldo", "Días"],
+            *periodos,
+        ], "consolidado.xlsx")
+
+        resultado = procesar_archivos_iess(
+            rol,
+            consolidado,
+            2026,
+            {"0100000003": {"sexo": "M"}},
+            ruc="0190000000001",
+        )
+
+        self.assertEqual(resultado["incluidos"], 1)
+        fila = resultado["filas"][0]
+        self.assertEqual(fila[1], "JOSE")
+        self.assertEqual(fila[2], "PENA MUNOZ")
+        self.assertEqual(fila[6], "360")
+        self.assertEqual(fila[8], "X")
+        self.assertEqual(fila[9], "20")
+
