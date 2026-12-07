@@ -14,6 +14,10 @@ from datetime import datetime, timedelta
 from urllib.parse import urlencode
 from django.shortcuts import get_object_or_404, redirect, render
 from django.conf import settings
+from django.core.mail import EmailMultiAlternatives
+from django.core.validators import validate_email
+from django.core.exceptions import ValidationError
+from django.utils.html import escape
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.contrib.auth.hashers import check_password, make_password
@@ -22117,6 +22121,7 @@ def admin_decimo_tercero(request, ruc):
             ('constancia_correo', 'constancia_correo', {'.pdf', '.png', '.jpg', '.jpeg'}, 'Constancia del correo electrónico'),
         ]
         pendientes = []
+        pdf_guardado_path = None
         try:
             for campo, nombre_base, extensiones, etiqueta in documentos_subidos:
                 archivo = request.FILES.get(campo)
@@ -22151,8 +22156,73 @@ def admin_decimo_tercero(request, ruc):
                     nombre = Path(archivo.name.replace('\\\\', '/')).name
                     if not nombre or nombre in {'.', '..'}:
                         raise ValueError('El nombre del PDF del Ministerio no es válido.')
-                (carpeta_documentos / nombre).write_bytes(archivo.read())
-            messages.success(request, 'Documentos del Ministerio de Trabajo y constancia de correo guardados correctamente.')
+                ruta_guardada = carpeta_documentos / nombre
+                ruta_guardada.write_bytes(archivo.read())
+                if campo == 'pdf_ministerio':
+                    pdf_guardado_path = ruta_guardada
+
+            if pdf_guardado_path and request.POST.get('enviar_pdf_cliente') == 'si':
+                destinatario = (cliente.corelectr or '').strip().lower()
+                try:
+                    validate_email(destinatario)
+                except ValidationError:
+                    messages.error(
+                        request,
+                        'El PDF se guardó, pero no se envió porque el cliente no tiene un correo electrónico válido registrado.',
+                    )
+                else:
+                    asunto = 'Formulario de Decimo Tercera Remuneración'
+                    cuerpo_texto = (
+                        f"Estimado/a {cliente.nomclient or 'cliente'},\n\n"
+                        "Adjuntamos el formulario de Decimos Tercera Remuneración.\n\n"
+                        "Saludos cordiales,\nTotalCounts"
+                    )
+                    nombre_cliente = escape(cliente.nomclient or 'cliente')
+                    html = (
+                        '<div style="font-family:Arial,sans-serif;max-width:680px;margin:auto;color:#263238;background:#fff">'
+                        '<div style="padding:25px;text-align:center">'
+                        '<img src="https://www.totalcounts.com.ec/static/images/logosvg.svg" '
+                        'alt="TotalCounts" width="190" style="max-width:100%;height:auto">'
+                        '</div>'
+                        '<div style="padding:30px">'
+                        '<div style="color:#bd1020;font-weight:bold">COMUNICACIÓN A CLIENTES</div>'
+                        '<h1 style="font-size:24px;line-height:1.3">Formulario de Decimo Tercera Remuneración</h1>'
+                        f'<p style="font-size:15px;line-height:1.75">Estimado/a {nombre_cliente},</p>'
+                        '<p style="font-size:15px;line-height:1.75">Adjuntamos el formulario de Decimos Tercera Remuneración.</p>'
+                        '</div>'
+                        '<div style="padding:18px;text-align:center;color:#718096;font-size:12px">'
+                        'TotalCounts · Cuentas con nosotros</div></div>'
+                    )
+                    try:
+                        correo = EmailMultiAlternatives(
+                            subject=asunto,
+                            body=cuerpo_texto,
+                            from_email=settings.DEFAULT_FROM_EMAIL,
+                            to=[destinatario],
+                        )
+                        correo.attach_alternative(html, 'text/html')
+                        correo.attach(
+                            pdf_guardado_path.name,
+                            pdf_guardado_path.read_bytes(),
+                            'application/pdf',
+                        )
+                        enviado = correo.send(fail_silently=False)
+                        if not enviado:
+                            raise RuntimeError('El servidor de correo no confirmó el envío.')
+                        messages.success(
+                            request,
+                            f'PDF guardado y enviado correctamente a {destinatario}.',
+                        )
+                    except Exception as exc:
+                        messages.error(
+                            request,
+                            f'El PDF se guardó, pero no se pudo enviar al cliente: {exc}',
+                        )
+            else:
+                messages.success(
+                    request,
+                    'Documentos del Ministerio de Trabajo y constancia de correo guardados correctamente.',
+                )
             return redirect(f'{request.path}?anio={anio_seleccionado}')
         except Exception as exc:
             error_xiii = str(exc)
