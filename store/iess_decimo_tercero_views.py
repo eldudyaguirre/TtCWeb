@@ -12,9 +12,11 @@ def iniciar_consulta(request, ruc):
         return redirect("admin_login")
 
     cliente = get_object_or_404(Cliente, pk=ruc)
-    if not str(cliente.cediess or "").strip() or not str(cliente.claveiess or "").strip():
-        messages.error(request, "El cliente no tiene usuario y clave IESS completos en su ficha.")
-        return redirect("admin_decimo_tercero", ruc=ruc)
+    modalidad = "DOMESTICA" if request.POST.get("modalidad") == "DOMESTICA" else "GENERAL"
+    clave = cliente.iessdomestica if modalidad == "DOMESTICA" else cliente.claveiess
+    if not str(cliente.cediess or "").strip() or not str(clave or "").strip():
+        messages.error(request, "Falta el usuario cediess o la contraseña IESS correspondiente a esta modalidad.")
+        return redirect(f"/totalcounts/clientes/{ruc}/laboral/xiii/?modalidad={modalidad.lower()}")
 
     try:
         anio = int(request.POST.get("anio", ""))
@@ -30,16 +32,17 @@ def iniciar_consulta(request, ruc):
     activo = IessDecimoTerceroJob.objects.filter(
         cliente=cliente,
         anio=anio,
+        modalidad=modalidad,
         estado__in=[IessDecimoTerceroJob.Estado.PENDIENTE, IessDecimoTerceroJob.Estado.PROCESANDO],
     ).exists()
     if activo:
         messages.warning(request, f"Ya existe una consulta IESS pendiente o en proceso para {anio}.")
-        return redirect(f"/totalcounts/clientes/{ruc}/laboral/xiii/?anio={anio}")
+        return redirect(f"/totalcounts/clientes/{ruc}/laboral/xiii/?anio={anio}&modalidad={modalidad.lower()}")
 
     from .services.archivos.storage import data_root
     csv_anterior = (
         data_root() / str(cliente.ruccedcli).strip()
-        / "laboral" / "XIII" / str(anio)
+        / "laboral" / ("XIII_DOMESTICA" if modalidad == "DOMESTICA" else "XIII") / str(anio)
         / f"decimo_tercero_{anio}.csv"
     )
     # Evita ofrecer como vigente un CSV de una consulta anterior mientras
@@ -50,7 +53,8 @@ def iniciar_consulta(request, ruc):
     IessDecimoTerceroJob.objects.create(
         cliente=cliente,
         anio=anio,
+        modalidad=modalidad,
         mensaje="Consulta encolada; esperando al IESS Décimo Tercero Worker.",
     )
-    messages.success(request, f"Consulta IESS del Décimo Tercero para {anio} agregada a la cola.")
+    messages.success(request, f"Consulta IESS ({modalidad.lower()}) del Décimo Tercero para {anio} agregada a la cola.")
     return redirect(f"/totalcounts/clientes/{ruc}/laboral/xiii/?anio={anio}")
