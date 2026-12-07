@@ -111,6 +111,7 @@ urlpatterns = [
     path('totalcounts/clientes/<str:ruc>/laboral/xiii/iess/iniciar/', iess_decimo_tercero_views.iniciar_consulta, name='iess_decimo_tercero_iniciar'),
     path('totalcounts/clientes/<str:ruc>/laboral/xiii/', admin_views.admin_decimo_tercero, name='admin_decimo_tercero'),
     path('totalcounts/clientes/<str:ruc>/laboral/xiii/descargar/', admin_views.admin_decimo_tercero_descargar, name='admin_decimo_tercero_descargar'),
+    path('totalcounts/clientes/<str:ruc>/laboral/xiii/documento/<str:tipo>/', admin_views.admin_decimo_tercero_documento, name='admin_decimo_tercero_documento'),
     path('totalcounts/clientes/<str:ruc>/laboral/trabajadores/', admin_views.admin_trabajadores, name='admin_trabajadores'),
     path('totalcounts/clientes/<str:ruc>/laboral/trabajadores/excel/', admin_views.admin_trabajadores_excel, name='admin_trabajadores_excel'),
     path('totalcounts/clientes/<str:ruc>/laboral/trabajadores/pdf/', admin_trabajadores_pdf, name='admin_trabajadores_pdf'),
