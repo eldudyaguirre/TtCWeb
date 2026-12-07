@@ -110,8 +110,7 @@
                 <button type="submit" name="accion" value="guardar_revision_xiii" class="xiii-button xiii-button-primary"><i class="fi fi-rr-disk"></i> Guardar cambios de revisión</button>
                 <span class="xiii-note">Puedes guardar la revisión o aprobar directamente; al aprobar se tomarán los valores visibles en esta tabla.</span>
             </div>
-            {% if not csv_disponible %}
-            {% if not es_domestica %}<div class="xiii-actions">
+            {% if not es_domestica and not csv_disponible %}<div class="xiii-actions">
                 <label style="display:flex;gap:8px;align-items:center;font-size:12px"><input type="checkbox" name="confirmacion" value="APROBAR" required> Confirmo que revisé y apruebo los datos para generar el CSV.</label>
                 <button type="submit" name="accion" value="aprobar_generar_csv" class="xiii-button xiii-button-primary"><i class="fi fi-rr-check"></i> Aprobar y generar CSV</button>
             </div>
