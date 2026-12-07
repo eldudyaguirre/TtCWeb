@@ -226,10 +226,9 @@ def procesar_archivos_iess(rol_upload, consolidado_upload, anio, datos_trabajado
             continue
 
         info = datos_trabajadores.get(cedula, {})
+        # El sexo es editable en la pantalla de revisión. Si no existe en la
+        # ficha del trabajador, se conserva vacío y no se descarta el registro.
         sexo = _sex(info.get("sexo"))
-        if not sexo:
-            errores.append(f"{cedula} — {nombre}: falta registrar el sexo en la ficha del trabajador.")
-            continue
 
         nombres, apellidos = _split_person_name(nombre)
         # El archivo de carga del Ministerio de Trabajo no admite la letra Ñ.
