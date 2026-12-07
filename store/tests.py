@@ -62,13 +62,13 @@ class DecimoTerceroIessTests(SimpleTestCase):
     def test_normaliza_enie_y_asigna_360_dias_a_parcial_con_12_periodos(self):
         rol = excel_upload([
             ["N°", "Nombre", "Cédula", "Actividad", "Actividad Sectorial", "Relación de Trabajo", "Forma Pago"],
-            [1, "PEÑA MUÑOZ JOSÉ", "0100000003", "EMPLEADO", "123", "16-CTTO TIEMPO Y/O JORNADA PARCIAL", "P"],
+            [1, "PEÑA MUÑOZ JUAN JOSÉ", "0100000003", "EMPLEADO", "123", "16-CTTO TIEMPO Y/O JORNADA PARCIAL", "P"],
         ], "rol.xlsx")
-        periodos = [["", "2025-12", "0100000003", "PEÑA MUÑOZ JOSÉ", "16", 100, 15]]
+        periodos = [["", "2025-12", "0100000003", "PEÑA MUÑOZ JUAN JOSÉ", "16", 100, 15]]
         for mes in range(1, 12):
             periodos.append([
                 "", f"2026-{mes:02d}", "0100000003",
-                "PEÑA MUÑOZ JOSÉ", "16", 100, 15,
+                "PEÑA MUÑOZ JUAN JOSÉ", "16", 100, 15,
             ])
         consolidado = excel_upload([
             ["", "Consolidado de Planillas"],
@@ -86,7 +86,7 @@ class DecimoTerceroIessTests(SimpleTestCase):
 
         self.assertEqual(resultado["incluidos"], 1)
         fila = resultado["filas"][0]
-        self.assertEqual(fila[1], "JOSE")
+        self.assertEqual(fila[1], "JUAN JOSE")
         self.assertEqual(fila[2], "PENA MUNOZ")
         self.assertEqual(fila[6], "360")
         self.assertEqual(fila[8], "X")
