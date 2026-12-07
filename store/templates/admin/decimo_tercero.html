@@ -159,6 +159,16 @@
             </div>
             <div class="xiii-actions"><button type="submit" class="xiii-button xiii-button-primary"><i class="fi fi-rr-cloud-upload"></i> Guardar documentos de respaldo</button><span class="xiii-note">Máximo 15 MB por archivo. Al volver a cargar un documento del mismo tipo, se reemplaza el anterior.</span></div>
         </form>
+        {% if pdf_ministerio_disponible %}
+        <form method="post" class="xiii-actions" onsubmit="return window.confirm('¿Deseas reenviar el formulario PDF al correo {{ cliente.corelectr|escapejs }}?');">
+            {% csrf_token %}
+            <input type="hidden" name="accion" value="reenviar_pdf_cliente">
+            <input type="hidden" name="modalidad" value="{{ modalidad }}">
+            <input type="hidden" name="anio" value="{{ anio_actual }}">
+            <button type="submit" class="xiii-button xiii-button-primary"><i class="fi fi-rr-paper-plane"></i> Reenviar formulario al correo</button>
+            <span class="xiii-note">Se enviará el último PDF del Ministerio guardado para este año y modalidad, sin volver a cargarlo.</span>
+        </form>
+        {% endif %}
     </article>
 </section>
 
