@@ -36,6 +36,17 @@ def iniciar_consulta(request, ruc):
         messages.warning(request, f"Ya existe una consulta IESS pendiente o en proceso para {anio}.")
         return redirect(f"/totalcounts/clientes/{ruc}/laboral/xiii/?anio={anio}")
 
+    from .services.archivos.storage import data_root
+    csv_anterior = (
+        data_root() / str(cliente.ruccedcli).strip()
+        / "laboral" / "XIII" / str(anio)
+        / f"decimo_tercero_{anio}.csv"
+    )
+    # Evita ofrecer como vigente un CSV de una consulta anterior mientras
+    # se procesa una nueva descarga del IESS para el mismo periodo.
+    if csv_anterior.is_file():
+        csv_anterior.unlink()
+
     IessDecimoTerceroJob.objects.create(
         cliente=cliente,
         anio=anio,
