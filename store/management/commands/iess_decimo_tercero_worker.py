@@ -222,12 +222,12 @@ class Command(BaseCommand):
             diagnostico = self.capture_page_diagnostics(
                 page, cliente, job, "rol_sin_informacion"
             )
-            raise RuntimeError(
-                "El IESS respondió la consulta de roles, pero no encontró información "
-                "para los parámetros enviados. Verifique que el empleador tenga roles "
-                "o trabajadores registrados para consultar. No se generó un Excel de rol. "
-                f"Diagnóstico: {diagnostico}"
+            logger.info(
+                "IESS XIII job %s: la consulta de roles no devolvió trabajadores; "
+                "se continuará con el consolidado para preparar la declaración en cero.",
+                job.pk,
             )
+            return None
 
         exportar = page.locator("[id*='btnExportarXls' i], [name*='btnExportarXls' i]")
         if not exportar.count():
@@ -452,22 +452,38 @@ class Command(BaseCommand):
         from store.views import _cliente_db
         from store.services.decimo_tercero import obtener_cedulas_rol, procesar_archivos_iess
 
-        rol = NamedBytesIO(rol_path.read_bytes(), rol_path.name)
         consolidado = NamedBytesIO(consolidado_path.read_bytes(), consolidado_path.name)
-        cedulas = obtener_cedulas_rol(rol)
-        datos = {}
-        if cedulas:
-            placeholders = ",".join(["%s"] * len(cedulas))
-            with _cliente_db(cliente).cursor() as cursor:
-                cursor.execute(
-                    f"SELECT TRIM(cedula::text), sexo FROM trabajadores WHERE TRIM(cedula::text) IN ({placeholders})",
-                    cedulas,
-                )
-                datos = {str(row[0]).strip(): {"sexo": row[1]} for row in cursor.fetchall()}
+        if rol_path is None:
+            # El IESS confirmó que la consulta del rol no tiene registros.
+            # No se inventan trabajadores ni se genera un CSV vacío: se registra
+            # el caso para que el responsable presente la declaración en cero
+            # directamente en el Ministerio de Trabajo.
+            resultado = {
+                "headers": [],
+                "filas": [],
+                "excluidos": [],
+                "incluidos": 0,
+                "periodos": f"Diciembre {job.anio - 1} a noviembre {job.anio}",
+                "sin_trabajadores": True,
+                "declaracion_cero": True,
+                "origen": "consulta_automatica_iess",
+            }
+        else:
+            rol = NamedBytesIO(rol_path.read_bytes(), rol_path.name)
+            cedulas = obtener_cedulas_rol(rol)
+            datos = {}
+            if cedulas:
+                placeholders = ",".join(["%s"] * len(cedulas))
+                with _cliente_db(cliente).cursor() as cursor:
+                    cursor.execute(
+                        f"SELECT TRIM(cedula::text), sexo FROM trabajadores WHERE TRIM(cedula::text) IN ({placeholders})",
+                        cedulas,
+                    )
+                    datos = {str(row[0]).strip(): {"sexo": row[1]} for row in cursor.fetchall()}
 
-        resultado = procesar_archivos_iess(
-            rol, consolidado, job.anio, datos, ruc=cliente.ruccedcli
-        )
+            resultado = procesar_archivos_iess(
+                rol, consolidado, job.anio, datos, ruc=cliente.ruccedcli
+            )
         resultado_path = rol_path.parent / f"resultado_iess_xiii_{job.modalidad.lower()}_{job.pk}.json"
         temporal_path = resultado_path.with_suffix(".json.tmp")
         temporal_path.write_text(json.dumps(resultado, ensure_ascii=False), encoding="utf-8")
@@ -475,10 +491,16 @@ class Command(BaseCommand):
 
         job.refresh_from_db()
         job.estado = IessDecimoTerceroJob.Estado.COMPLETADO
-        job.mensaje = (
-            f"Datos listos para revisión: {resultado['incluidos']} trabajador(es) incluidos; "
-            f"{len(resultado['excluidos'])} excluido(s). El CSV aún no se ha generado."
-        )
+        if resultado.get("declaracion_cero"):
+            job.mensaje = (
+                "El IESS no registra trabajadores en el rol actual. "
+                "Caso identificado para presentar la declaración del Décimo Tercero en cero."
+            )
+        else:
+            job.mensaje = (
+                f"Datos listos para revisión: {resultado['incluidos']} trabajador(es) incluidos; "
+                f"{len(resultado['excluidos'])} excluido(s). El CSV aún no se ha generado."
+            )
         job.error_detalle = ""
         job.terminado_en = timezone.now()
         job.heartbeat_en = timezone.now()
