@@ -484,7 +484,7 @@ class Command(BaseCommand):
             resultado = procesar_archivos_iess(
                 rol, consolidado, job.anio, datos, ruc=cliente.ruccedcli
             )
-        resultado_path = rol_path.parent / f"resultado_iess_xiii_{job.modalidad.lower()}_{job.pk}.json"
+        resultado_path = consolidado_path.parent / f"resultado_iess_xiii_{job.modalidad.lower()}_{job.pk}.json"
         temporal_path = resultado_path.with_suffix(".json.tmp")
         temporal_path.write_text(json.dumps(resultado, ensure_ascii=False), encoding="utf-8")
         temporal_path.replace(resultado_path)
