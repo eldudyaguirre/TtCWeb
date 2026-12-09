@@ -108,9 +108,17 @@
 <section class="xiii-section">
     <div class="xiii-section-title"><div><span class="admin-kicker">02 · Revisión previa</span><h2>Trabajadores procesados</h2><p>Verifica cédulas, nombres, valores y exclusiones antes de aprobar el archivo del Ministerio.</p></div></div>
     <article class="admin-card xiii-card">
-        {% if resultado_xiii.filas or resultado_xiii.excluidos %}
+        {% if resultado_xiii.filas or resultado_xiii.excluidos or resultado_xiii.sin_trabajadores %}
+        {% if resultado_xiii.sin_trabajadores %}
+        <div class="xiii-message xiii-success" style="margin-bottom:14px">
+            <strong>Sin trabajadores registrados en el rol del IESS.</strong>
+            <p style="margin:7px 0 0">Para el periodo {{ resultado_xiii.periodos }}, la consulta automática no devolvió trabajadores. Corresponde ingresar al Ministerio de Trabajo y presentar la declaración del Décimo Tercero con valores en cero. No se genera CSV porque no existen trabajadores que reportar.</p>
+        </div>
+        {% else %}
         <div class="xiii-history-head"><div><h3>{{ resultado_xiii.incluidos }} {% if es_domestica %}trabajadora(s) doméstica(s){% else %}trabajador(es) incluidos{% endif %}</h3><p>Periodo: {{ resultado_xiii.periodos }}. {% if es_domestica %}Copia estos datos para ingresarlos manualmente en el Ministerio de Trabajo.{% else %}El CSV no se genera hasta tu aprobación.{% endif %}</p></div></div>
+        {% endif %}
         {% if es_domestica %}<div class="xiii-actions"><button type="button" id="xiii-copy-domestica" class="xiii-button xiii-button-primary"><i class="fi fi-rr-copy"></i> Copiar información para el Ministerio</button><span id="xiii-copy-feedback" class="xiii-note"></span></div>{% endif %}
+        {% if not resultado_xiii.sin_trabajadores %}
         <form method="post" class="xiii-review-form">
             <input type="hidden" name="modalidad" value="{{ modalidad }}">
             {% csrf_token %}<input type="hidden" name="anio" value="{{ anio_actual }}">
@@ -143,6 +151,7 @@
             </div>
             {% endif %}
         </form>
+        {% endif %}
         {% if resultado_xiii.excluidos %}<div class="xiii-excluded"><strong>Trabajadores excluidos ({{ resultado_xiii.excluidos|length }})</strong>{% for item in resultado_xiii.excluidos %}<div><span>{{ item.cedula }}</span><span>{{ item.nombre }}</span><small>{{ item.motivo }}</small></div>{% endfor %}</div>{% endif %}
         {% if csv_disponible and not es_domestica %}
         <a class="xiii-button xiii-button-primary" href="{% url 'admin_decimo_tercero_descargar' ruc=cliente.ruccedcli %}?anio={{ anio_actual }}"><i class="fi fi-rr-download"></i> Descargar CSV aprobado</a>
