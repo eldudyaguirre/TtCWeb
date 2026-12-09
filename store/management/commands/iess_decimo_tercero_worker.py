@@ -331,25 +331,58 @@ class Command(BaseCommand):
                 f"Diagnóstico: {diagnostico}"
             )
 
-        # El IESS puede abrir la página con Consolidado/Todos ya seleccionados.
-        # Forzar el evento change es necesario porque onchange contiene el A4J
-        # que actualiza el estado JSF y el ViewState del formulario.
-        esperar_ajax_formulario(lambda: alcance.dispatch_event("change"))
+        # Seleccionar por etiqueta visible, no asumir el value interno del
+        # combo JSF: el IESS puede cambiar esos códigos entre formularios.
+        # Lo imprescindible es confirmar que el alcance efectivo sea "Consolidado".
+        opciones_alcance = alcance.locator("option").all_text_contents()
+        opcion_consolidado = next(
+            (texto.strip() for texto in opciones_alcance if texto.strip().casefold() == "consolidado"),
+            None,
+        )
+        if not opcion_consolidado:
+            diagnostico = self.capture_page_diagnostics(page, cliente, job, "consolidado_sin_opcion_consolidado")
+            raise RuntimeError(
+                "El selector Alcance de Consulta no ofrece la opción 'Consolidado'. "
+                f"Opciones detectadas: {opciones_alcance}. Diagnóstico: {diagnostico}"
+            )
+        esperar_ajax_formulario(lambda: alcance.select_option(label=opcion_consolidado))
+
+        # Recuperar controles después del AJAX y verificar la etiqueta realmente seleccionada.
         alcance = page.locator("#consultaPlanillasForm\\:comboAlcance")
         tipo_planilla = page.locator("#consultaPlanillasForm\\:comboTipoPlanilla")
         if alcance.count() != 1 or tipo_planilla.count() != 1:
             diagnostico = self.capture_page_diagnostics(page, cliente, job, "consolidado_post_alcance")
-            raise RuntimeError(f"El IESS no devolvió los controles después de actualizar Alcance. Diagnóstico: {diagnostico}")
+            raise RuntimeError(f"El IESS no devolvió los controles después de seleccionar Consolidado. Diagnóstico: {diagnostico}")
+        alcance_seleccionado = alcance.locator("option:checked").inner_text().strip()
+        if alcance_seleccionado.casefold() != "consolidado":
+            diagnostico = self.capture_page_diagnostics(page, cliente, job, "consolidado_alcance_no_confirmado")
+            raise RuntimeError(
+                "El IESS no conservó 'Consolidado' como Alcance de Consulta. "
+                f"Valor visible: {alcance_seleccionado!r}. Diagnóstico: {diagnostico}"
+            )
 
-        if alcance.input_value() != "CON":
-            esperar_ajax_formulario(lambda: alcance.select_option(value="CON"))
-        # Tipo de planilla también dispara A4J.AJAX.Submit en el onchange.
-        if tipo_planilla.input_value() != "*":
-            esperar_ajax_formulario(lambda: tipo_planilla.select_option(value="*"))
+        # Seleccionar también el tipo de planilla por etiqueta visible y confirmar el estado.
+        opciones_tipo = tipo_planilla.locator("option").all_text_contents()
+        opcion_todos = next(
+            (texto.strip() for texto in opciones_tipo if texto.strip().casefold() == "todos"),
+            None,
+        )
+        if opcion_todos:
+            esperar_ajax_formulario(lambda: tipo_planilla.select_option(label=opcion_todos))
+            tipo_planilla = page.locator("#consultaPlanillasForm\\:comboTipoPlanilla")
+            tipo_seleccionado = tipo_planilla.locator("option:checked").inner_text().strip()
+            if tipo_seleccionado.casefold() != "todos":
+                diagnostico = self.capture_page_diagnostics(page, cliente, job, "consolidado_tipo_no_confirmado")
+                raise RuntimeError(
+                    f"El IESS no conservó Tipo de Planilla 'Todos'. Valor visible: {tipo_seleccionado!r}. "
+                    f"Diagnóstico: {diagnostico}"
+                )
         else:
-            # Repetir el evento explícitamente para obtener un ViewState fresco,
-            # igual que al cambiar el selector manualmente en el portal.
-            esperar_ajax_formulario(lambda: tipo_planilla.dispatch_event("change"))
+            diagnostico = self.capture_page_diagnostics(page, cliente, job, "consolidado_sin_opcion_todos")
+            raise RuntimeError(
+                f"El selector Tipo de Planilla no ofrece 'Todos'. Opciones detectadas: {opciones_tipo}. "
+                f"Diagnóstico: {diagnostico}"
+            )
 
         periodo_desde = f"{job.anio - 1}-12"
         periodo_hasta = f"{job.anio}-11"
