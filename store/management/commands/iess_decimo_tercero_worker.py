@@ -322,34 +322,18 @@ class Command(BaseCommand):
                     f"({type(exc).__name__}: {exc})."
                 ) from exc
 
-        # El formulario JSF puede reconstruir el selector de alcance cuando cambia
-        # el tipo de planilla. Por eso se selecciona primero "Todos" y al final
-        # "Consolidado", verificando ambos justo antes de consultar.
-        tipo_planilla = page.locator("#consultaPlanillasForm\\:comboTipoPlanilla")
+        # En el formulario del IESS, al elegir "Consolidado" el propio
+        # sistema selecciona automáticamente "Todos" en Tipo de Planilla.
+        # No modificar ese segundo selector: hacerlo dispara otra petición AJAX
+        # y puede alterar/reiniciar el alcance elegido.
         alcance = page.locator("#consultaPlanillasForm\\:comboAlcance")
-        if alcance.count() != 1 or tipo_planilla.count() != 1:
-            diagnostico = self.capture_page_diagnostics(page, cliente, job, "consolidado_sin_selectores")
+        if alcance.count() != 1:
+            diagnostico = self.capture_page_diagnostics(page, cliente, job, "consolidado_sin_selector_alcance")
             raise RuntimeError(
-                "No se identificaron los selectores reales de Alcance y Tipo de Planilla. "
+                "No se identificó el selector Alcance de Consulta. "
                 f"Diagnóstico: {diagnostico}"
             )
 
-        opciones_tipo = tipo_planilla.locator("option").all_text_contents()
-        opcion_todos = next(
-            (texto.strip() for texto in opciones_tipo if texto.strip().casefold() == "todos"),
-            None,
-        )
-        if not opcion_todos:
-            diagnostico = self.capture_page_diagnostics(page, cliente, job, "consolidado_sin_opcion_todos")
-            raise RuntimeError(
-                f"El selector Tipo de Planilla no ofrece 'Todos'. Opciones detectadas: {opciones_tipo}. "
-                f"Diagnóstico: {diagnostico}"
-            )
-        esperar_ajax_formulario(lambda: tipo_planilla.select_option(label=opcion_todos))
-
-        # Volver a localizar los nodos porque RichFaces reemplaza controles tras AJAX.
-        tipo_planilla = page.locator("#consultaPlanillasForm\\:comboTipoPlanilla")
-        alcance = page.locator("#consultaPlanillasForm\\:comboAlcance")
         opciones_alcance = alcance.locator("option").all_text_contents()
         opcion_consolidado = next(
             (texto.strip() for texto in opciones_alcance if texto.strip().casefold() == "consolidado"),
@@ -361,19 +345,19 @@ class Command(BaseCommand):
                 "El selector Alcance de Consulta no ofrece la opción 'Consolidado'. "
                 f"Opciones detectadas: {opciones_alcance}. Diagnóstico: {diagnostico}"
             )
+
+        # ÚNICO cambio de filtro: seleccionar Consolidado y esperar el AJAX.
         esperar_ajax_formulario(lambda: alcance.select_option(label=opcion_consolidado))
 
-        # Confirmación final después de TODAS las actualizaciones AJAX.
-        tipo_planilla = page.locator("#consultaPlanillasForm\\:comboTipoPlanilla")
+        # Confirmar que el IESS conservó Consolidado. Tipo de Planilla se deja
+        # intacto para que el propio IESS mantenga su selección automática.
         alcance = page.locator("#consultaPlanillasForm\\:comboAlcance")
-        tipo_seleccionado = tipo_planilla.locator("option:checked").inner_text().strip()
         alcance_seleccionado = alcance.locator("option:checked").inner_text().strip()
-        if tipo_seleccionado.casefold() != "todos" or alcance_seleccionado.casefold() != "consolidado":
-            diagnostico = self.capture_page_diagnostics(page, cliente, job, "consolidado_filtros_no_confirmados")
+        if alcance_seleccionado.casefold() != "consolidado":
+            diagnostico = self.capture_page_diagnostics(page, cliente, job, "consolidado_alcance_no_confirmado")
             raise RuntimeError(
-                "El IESS no conservó los filtros requeridos antes de consultar. "
-                f"Alcance={alcance_seleccionado!r}; Tipo de Planilla={tipo_seleccionado!r}. "
-                f"Diagnóstico: {diagnostico}"
+                "El IESS no conservó el alcance Consolidado después de actualizar el formulario. "
+                f"Alcance detectado={alcance_seleccionado!r}. Diagnóstico: {diagnostico}"
             )
 
         periodo_desde = f"{job.anio - 1}-12"
