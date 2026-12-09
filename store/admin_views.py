@@ -22535,6 +22535,65 @@ def admin_decimo_tercero(request, ruc):
 
 
 @admin_required
+def admin_decimo_tercero_archivo(request, ruc, accion, nombre):
+    """Permite visualizar, descargar o eliminar un archivo del periodo XIII."""
+    if accion not in {"ver", "descargar", "eliminar"}:
+        raise Http404("Acción no válida.")
+    if accion == "eliminar" and request.method != "POST":
+        return HttpResponse("Método no permitido.", status=405)
+    if accion != "eliminar" and request.method != "GET":
+        return HttpResponse("Método no permitido.", status=405)
+
+    cliente = get_object_or_404(Cliente, pk=ruc)
+    try:
+        anio = int(request.GET.get("anio") or request.POST.get("anio"))
+    except (TypeError, ValueError):
+        raise Http404("Año inválido.")
+    if not 2000 <= anio <= 2100:
+        raise Http404("Año inválido.")
+
+    modalidad = str(request.GET.get("modalidad") or request.POST.get("modalidad") or "general").upper()
+    if modalidad not in {"GENERAL", "DOMESTICA"}:
+        raise Http404("Modalidad inválida.")
+    carpeta_modalidad = "XIII_DOMESTICA" if modalidad == "DOMESTICA" else "XIII"
+
+    # Solo se acepta el nombre de un archivo contenido directamente en la
+    # carpeta del periodo; no se permiten rutas relativas ni traversal.
+    nombre_seguro = Path(nombre).name
+    if not nombre_seguro or nombre_seguro != nombre or nombre_seguro in {".", ".."}:
+        raise Http404("Nombre de archivo inválido.")
+
+    from .services.archivos.storage import data_root
+    carpeta = (
+        data_root() / str(cliente.ruccedcli).strip()
+        / "laboral" / carpeta_modalidad / str(anio)
+    ).resolve()
+    ruta = (carpeta / nombre_seguro).resolve()
+    if ruta.parent != carpeta or not ruta.is_file() or ruta.is_symlink():
+        raise Http404("El archivo solicitado no existe.")
+
+    if accion == "eliminar":
+        ruta.unlink()
+        messages.success(request, f"Archivo eliminado: {nombre_seguro}")
+        return redirect(
+            f"/totalcounts/clientes/{cliente.ruccedcli}/laboral/xiii/"
+            f"?anio={anio}&modalidad={modalidad.lower()}"
+        )
+
+    mime = mimetypes.guess_type(ruta.name)[0] or "application/octet-stream"
+    respuesta = FileResponse(
+        ruta.open("rb"),
+        as_attachment=(accion == "descargar"),
+        filename=ruta.name,
+        content_type=mime,
+    )
+    if accion == "ver":
+        respuesta["Content-Disposition"] = f'inline; filename="{ruta.name}"'
+        respuesta["X-Content-Type-Options"] = "nosniff"
+    return respuesta
+
+
+@admin_required
 def admin_decimo_tercero_descargar(request, ruc):
     """Descarga el CSV generado para el año seleccionado."""
     cliente = get_object_or_404(Cliente, pk=ruc)
