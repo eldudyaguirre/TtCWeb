@@ -18,6 +18,33 @@
 <section class="admin-card xiii-card" style="margin-top:18px"><strong>Modalidad del trámite</strong><div class="xiii-actions"><a class="xiii-button {% if not es_domestica %}xiii-button-primary{% endif %}" href="?anio={{ anio_actual }}&modalidad=general">Trabajadores en general</a><a class="xiii-button {% if es_domestica %}xiii-button-primary{% endif %}" href="?anio={{ anio_actual }}&modalidad=domestica">Servicio doméstico</a></div></section>
 
 <section class="xiii-section">
+    <div class="xiii-section-title"><div><span class="admin-kicker">Credenciales de acceso</span><h2>Usuario y contraseña del IESS</h2><p>Actualiza los datos de acceso sin salir de la gestión del Décimo Tercero. La contraseña nunca se muestra en pantalla.</p></div></div>
+    <article class="admin-card xiii-card">
+        <form method="post" autocomplete="off">
+            {% csrf_token %}
+            <input type="hidden" name="accion" value="guardar_credenciales_iess">
+            <input type="hidden" name="modalidad" value="{{ modalidad }}">
+            <input type="hidden" name="anio" value="{{ anio_actual }}">
+            <div class="xiii-grid xiii-grid-two">
+                <div class="xiii-upload">
+                    <label for="xiii-cediess">Usuario IESS (cediess)</label>
+                    <input id="xiii-cediess" name="cediess" type="text" value="{{ cliente.cediess|default:'' }}" maxlength="150" required autocomplete="off">
+                </div>
+                <div class="xiii-upload">
+                    <label for="xiii-clave-iess">Contraseña {% if es_domestica %}doméstica{% else %}general{% endif %}</label>
+                    <input id="xiii-clave-iess" name="clave_iess" type="password" maxlength="255" autocomplete="new-password" placeholder="{% if iess_credenciales %}Dejar vacío para conservar la contraseña actual{% else %}Ingrese la contraseña del IESS{% endif %}" {% if not iess_credenciales %}required{% endif %}>
+                    <small class="xiii-document-missing">Se actualizará {% if es_domestica %}iessdomestica{% else %}claveiess{% endif %}. No se modifica la contraseña de la otra modalidad.</small>
+                </div>
+            </div>
+            <div class="xiii-actions">
+                <button type="submit" class="xiii-button xiii-button-primary"><i class="fi fi-rr-disk"></i> Guardar credenciales</button>
+                <span class="xiii-note">Si solo necesitas corregir la contraseña, ingresa la nueva clave y deja el usuario como está.</span>
+            </div>
+        </form>
+    </article>
+</section>
+
+<section class="xiii-section">
     <div class="xiii-section-title"><div><span class="admin-kicker">01 · Consulta automática</span><h2>Reportes del IESS</h2><p>El worker consulta el rol actual y el consolidado de planillas con las credenciales registradas en la ficha del cliente.</p></div></div>
     <article class="admin-card xiii-card">
         {% if iess_credenciales %}
