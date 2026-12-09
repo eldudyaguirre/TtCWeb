@@ -166,14 +166,14 @@ def obtener_cedulas_rol(rol_upload):
     """Extrae las cédulas del rol para consultar sexo y mensualización en la ficha."""
     rows, mapping = _read_rows(
         rol_upload,
-        ["Nombre", "Cédula", "Actividad Sectorial", "Relación de Trabajo", "Forma Pago"],
+        ["Nombre", "Cédula", "Actividad", "Actividad Sectorial", "Relación de Trabajo", "Forma Pago"],
         "rol actual",
     )
     cedulas = []
     for row in rows:
         cedula = _cedula(_get(row, mapping, "Cédula"))
         relacion = _text(_get(row, mapping, "Relación de Trabajo")).upper()
-        actividad = _get(row, mapping, "Actividad Sectorial")
+        actividad = _get(row, mapping, "Actividad")
         if RELACION_EXCLUIDA_DECIMO in relacion or _actividad_excluida_decimo(actividad):
             continue
         if cedula and cedula not in cedulas:
@@ -203,7 +203,7 @@ def procesar_archivos_iess(rol_upload, consolidado_upload, anio, datos_trabajado
         for row in rol_rows
         if _cedula(_get(row, rol_map, "Cédula"))
         and RELACION_EXCLUIDA_DECIMO not in _text(_get(row, rol_map, "Relación de Trabajo")).upper()
-        and not _actividad_excluida_decimo(_get(row, rol_map, "Actividad Sectorial"))
+        and not _actividad_excluida_decimo(_get(row, rol_map, "Actividad"))
     }
 
     cons_rows, cons_map = _read_rows(
@@ -245,7 +245,7 @@ def procesar_archivos_iess(rol_upload, consolidado_upload, anio, datos_trabajado
         vistos.add(cedula)
 
         relacion = _text(_get(row, rol_map, "Relación de Trabajo")).upper()
-        actividad = _get(row, rol_map, "Actividad Sectorial")
+        actividad = _get(row, rol_map, "Actividad")
         if RELACION_EXCLUIDA_DECIMO in relacion:
             excluidos.append({
                 "cedula": cedula,
