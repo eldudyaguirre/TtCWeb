@@ -22437,6 +22437,12 @@ def admin_decimo_tercero(request, ruc):
                 resultado_aprobacion = json.loads(
                     resultado_origen_path.read_text(encoding='utf-8')
                 )
+                if resultado_aprobacion.get('declaracion_cero'):
+                    raise ValueError(
+                        'El IESS confirmó que no hay trabajadores en el rol. '
+                        'No corresponde generar un CSV: presenta el formulario del Ministerio '
+                        'de Trabajo con valores en cero.'
+                    )
                 filas_aprobacion = resultado_aprobacion.get('filas', [])
                 for indice, fila in enumerate(filas_aprobacion):
                     prefijo = f'fila_{indice}_'
