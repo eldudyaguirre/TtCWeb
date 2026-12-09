@@ -181,6 +181,17 @@ def procesar_archivos_iess(rol_upload, consolidado_upload, anio, datos_trabajado
         ["Nombre", "Cédula", "Actividad Sectorial", "Relación de Trabajo", "Forma Pago"],
         "rol actual",
     )
+    # El consolidado puede incluir trabajadores que estuvieron afiliados
+    # durante el año pero que ya no constan en el rol vigente. Para el trámite
+    # del Décimo Tercero se consideran únicamente quienes aparecen en el rol
+    # actual; los registros históricos de terceros se ignoran antes de validar
+    # duplicados por periodo.
+    cedulas_rol_actual = {
+        _cedula(_get(row, rol_map, "Cédula"))
+        for row in rol_rows
+        if _cedula(_get(row, rol_map, "Cédula"))
+    }
+
     cons_rows, cons_map = _read_rows(
         consolidado_upload,
         ["Periodo", "Cédula", "Sueldo", "Días"],
@@ -190,8 +201,11 @@ def procesar_archivos_iess(rol_upload, consolidado_upload, anio, datos_trabajado
     consolidado = defaultdict(dict)
     for row in cons_rows:
         cedula = _cedula(_get(row, cons_map, "Cédula"))
+        # No validar ni sumar filas de personas que no están en el rol actual.
+        if not cedula or cedula not in cedulas_rol_actual:
+            continue
         periodo = _period(_get(row, cons_map, "Periodo"))
-        if not cedula or periodo is None or not (inicio <= periodo <= fin):
+        if periodo is None or not (inicio <= periodo <= fin):
             continue
         sueldo = _decimal(_get(row, cons_map, "Sueldo"), "Sueldo")
         dias = _decimal(_get(row, cons_map, "Días"), "Días")
