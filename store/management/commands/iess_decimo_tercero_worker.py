@@ -374,23 +374,48 @@ class Command(BaseCommand):
                 f"Diagnóstico: {diagnostico}"
             )
 
-        # fill() establece el valor del input y genera el evento input sin
-        # depender del filtro onkeypress del IESS (aceptarCaracteresTiempo).
-        # Luego change + blur notifican al componente JSF antes de consultar.
-        for campo, valor in ((desde, periodo_desde), (hasta, periodo_hasta)):
-            campo.fill(valor)
-            campo.dispatch_event("change")
-            campo.evaluate("(element) => element.blur()")
+        # Estos campos del IESS usan validación JavaScript antigua. Playwright
+        # fill() cambia el valor del DOM, pero no reproduce la secuencia de
+        # teclado que espera el componente. Escribir como usuario real.
+        for selector, valor in (
+            ("#consultaPlanillasForm\\:calendarioDesde", periodo_desde),
+            ("#consultaPlanillasForm\\:calendarioHasta", periodo_hasta),
+        ):
+            campo = page.locator(selector)
+            campo.wait_for(state="visible", timeout=10000)
+            campo.click()
+            campo.press("Control+A")
+            campo.press_sequentially(valor, delay=90)
+            campo.press("Tab")
+            page.wait_for_timeout(250)
 
-        valores_periodo = (
-            desde.input_value().strip(),
-            hasta.input_value().strip(),
-        )
+        desde = page.locator("#consultaPlanillasForm\\:calendarioDesde")
+        hasta = page.locator("#consultaPlanillasForm\\:calendarioHasta")
+        valores_periodo = (desde.input_value().strip(), hasta.input_value().strip())
         if valores_periodo != (periodo_desde, periodo_hasta):
             diagnostico = self.capture_page_diagnostics(page, cliente, job, "consolidado_periodos_no_guardados")
             raise RuntimeError(
-                "El IESS no conservó los periodos escritos después de actualizar el formulario. "
+                "El IESS no conservó los periodos escritos mediante teclado. "
                 f"Valores detectados: {valores_periodo}. Diagnóstico: {diagnostico}"
+            )
+
+        # Antes de pulsar Aceptar, comprobar que los dos controles pertenecen
+        # al formulario que se enviará y que FormData contiene ambos valores.
+        datos_formulario = page.locator("#consultaPlanillasForm").evaluate(
+            """form => {
+                const data = new FormData(form);
+                return Array.from(data.entries()).map(([name, value]) => ({
+                    name, value: String(value)
+                }));
+            }"""
+        )
+        nombres_desde = [x["name"] for x in datos_formulario if x["value"] == periodo_desde]
+        nombres_hasta = [x["name"] for x in datos_formulario if x["value"] == periodo_hasta]
+        if not nombres_desde or not nombres_hasta:
+            diagnostico = self.capture_page_diagnostics(page, cliente, job, "consolidado_fechas_fuera_formdata")
+            raise RuntimeError(
+                "Las fechas se ven en pantalla, pero no forman parte de los datos del formulario IESS. "
+                f"Desde={nombres_desde}, Hasta={nombres_hasta}. Diagnóstico: {diagnostico}"
             )
 
         aceptar = page.locator("#consultaPlanillasForm\\:btnConsultar")
