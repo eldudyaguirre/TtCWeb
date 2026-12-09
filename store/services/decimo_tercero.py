@@ -190,7 +190,7 @@ def procesar_archivos_iess(rol_upload, consolidado_upload, anio, datos_trabajado
 
     rol_rows, rol_map = _read_rows(
         rol_upload,
-        ["Nombre", "Cédula", "Actividad Sectorial", "Relación de Trabajo", "Forma Pago"],
+        ["Nombre", "Cédula", "Actividad", "Actividad Sectorial", "Relación de Trabajo", "Forma Pago"],
         "rol actual",
     )
     # El consolidado puede incluir trabajadores que estuvieron afiliados
