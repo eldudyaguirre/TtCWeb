@@ -202,6 +202,33 @@ class Command(BaseCommand):
         buscar.first.click()
         page.wait_for_timeout(1800)
 
+        # El IESS puede responder correctamente la consulta, pero sin datos.
+        # En ese caso no existe un Excel que descargar y no debe reportarse
+        # como si hubiera desaparecido el control de exportación.
+        try:
+            mensaje_resultado = page.locator("body").inner_text(timeout=5000).lower()
+        except Exception:
+            mensaje_resultado = ""
+
+        mensajes_sin_datos = (
+            "no se encontró información con los parámetros ingresados",
+            "no se encontro informacion con los parametros ingresados",
+            "no existen registros",
+            "no se encontraron registros",
+            "no hay información para mostrar",
+            "no hay informacion para mostrar",
+        )
+        if any(mensaje in mensaje_resultado for mensaje in mensajes_sin_datos):
+            diagnostico = self.capture_page_diagnostics(
+                page, cliente, job, "rol_sin_informacion"
+            )
+            raise RuntimeError(
+                "El IESS respondió la consulta de roles, pero no encontró información "
+                "para los parámetros enviados. Verifique que el empleador tenga roles "
+                "o trabajadores registrados para consultar. No se generó un Excel de rol. "
+                f"Diagnóstico: {diagnostico}"
+            )
+
         exportar = page.locator("[id*='btnExportarXls' i], [name*='btnExportarXls' i]")
         if not exportar.count():
             exportar = page.get_by_role("button", name="Exportar Excel")
