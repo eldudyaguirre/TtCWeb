@@ -31,7 +31,7 @@ ACTIVIDAD_EXCLUIDA_DECIMO = "GERENTE"
 
 def _actividad_excluida_decimo(value):
     """Identifica actividades que no deben integrar el listado del décimo."""
-    actividad = re.sub(r"\\s+", " ", _text(value)).strip().upper()
+    actividad = re.sub(r"\s+", " ", _text(value)).strip().upper()
     return actividad == ACTIVIDAD_EXCLUIDA_DECIMO
 
 
