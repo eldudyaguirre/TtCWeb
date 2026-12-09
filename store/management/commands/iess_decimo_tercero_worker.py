@@ -322,8 +322,11 @@ class Command(BaseCommand):
                     f"({type(exc).__name__}: {exc})."
                 ) from exc
 
-        alcance = page.locator("#consultaPlanillasForm\\:comboAlcance")
+        # El formulario JSF puede reconstruir el selector de alcance cuando cambia
+        # el tipo de planilla. Por eso se selecciona primero "Todos" y al final
+        # "Consolidado", verificando ambos justo antes de consultar.
         tipo_planilla = page.locator("#consultaPlanillasForm\\:comboTipoPlanilla")
+        alcance = page.locator("#consultaPlanillasForm\\:comboAlcance")
         if alcance.count() != 1 or tipo_planilla.count() != 1:
             diagnostico = self.capture_page_diagnostics(page, cliente, job, "consolidado_sin_selectores")
             raise RuntimeError(
@@ -331,9 +334,22 @@ class Command(BaseCommand):
                 f"Diagnóstico: {diagnostico}"
             )
 
-        # Seleccionar por etiqueta visible, no asumir el value interno del
-        # combo JSF: el IESS puede cambiar esos códigos entre formularios.
-        # Lo imprescindible es confirmar que el alcance efectivo sea "Consolidado".
+        opciones_tipo = tipo_planilla.locator("option").all_text_contents()
+        opcion_todos = next(
+            (texto.strip() for texto in opciones_tipo if texto.strip().casefold() == "todos"),
+            None,
+        )
+        if not opcion_todos:
+            diagnostico = self.capture_page_diagnostics(page, cliente, job, "consolidado_sin_opcion_todos")
+            raise RuntimeError(
+                f"El selector Tipo de Planilla no ofrece 'Todos'. Opciones detectadas: {opciones_tipo}. "
+                f"Diagnóstico: {diagnostico}"
+            )
+        esperar_ajax_formulario(lambda: tipo_planilla.select_option(label=opcion_todos))
+
+        # Volver a localizar los nodos porque RichFaces reemplaza controles tras AJAX.
+        tipo_planilla = page.locator("#consultaPlanillasForm\\:comboTipoPlanilla")
+        alcance = page.locator("#consultaPlanillasForm\\:comboAlcance")
         opciones_alcance = alcance.locator("option").all_text_contents()
         opcion_consolidado = next(
             (texto.strip() for texto in opciones_alcance if texto.strip().casefold() == "consolidado"),
@@ -347,40 +363,16 @@ class Command(BaseCommand):
             )
         esperar_ajax_formulario(lambda: alcance.select_option(label=opcion_consolidado))
 
-        # Recuperar controles después del AJAX y verificar la etiqueta realmente seleccionada.
-        alcance = page.locator("#consultaPlanillasForm\\:comboAlcance")
+        # Confirmación final después de TODAS las actualizaciones AJAX.
         tipo_planilla = page.locator("#consultaPlanillasForm\\:comboTipoPlanilla")
-        if alcance.count() != 1 or tipo_planilla.count() != 1:
-            diagnostico = self.capture_page_diagnostics(page, cliente, job, "consolidado_post_alcance")
-            raise RuntimeError(f"El IESS no devolvió los controles después de seleccionar Consolidado. Diagnóstico: {diagnostico}")
+        alcance = page.locator("#consultaPlanillasForm\\:comboAlcance")
+        tipo_seleccionado = tipo_planilla.locator("option:checked").inner_text().strip()
         alcance_seleccionado = alcance.locator("option:checked").inner_text().strip()
-        if alcance_seleccionado.casefold() != "consolidado":
-            diagnostico = self.capture_page_diagnostics(page, cliente, job, "consolidado_alcance_no_confirmado")
+        if tipo_seleccionado.casefold() != "todos" or alcance_seleccionado.casefold() != "consolidado":
+            diagnostico = self.capture_page_diagnostics(page, cliente, job, "consolidado_filtros_no_confirmados")
             raise RuntimeError(
-                "El IESS no conservó 'Consolidado' como Alcance de Consulta. "
-                f"Valor visible: {alcance_seleccionado!r}. Diagnóstico: {diagnostico}"
-            )
-
-        # Seleccionar también el tipo de planilla por etiqueta visible y confirmar el estado.
-        opciones_tipo = tipo_planilla.locator("option").all_text_contents()
-        opcion_todos = next(
-            (texto.strip() for texto in opciones_tipo if texto.strip().casefold() == "todos"),
-            None,
-        )
-        if opcion_todos:
-            esperar_ajax_formulario(lambda: tipo_planilla.select_option(label=opcion_todos))
-            tipo_planilla = page.locator("#consultaPlanillasForm\\:comboTipoPlanilla")
-            tipo_seleccionado = tipo_planilla.locator("option:checked").inner_text().strip()
-            if tipo_seleccionado.casefold() != "todos":
-                diagnostico = self.capture_page_diagnostics(page, cliente, job, "consolidado_tipo_no_confirmado")
-                raise RuntimeError(
-                    f"El IESS no conservó Tipo de Planilla 'Todos'. Valor visible: {tipo_seleccionado!r}. "
-                    f"Diagnóstico: {diagnostico}"
-                )
-        else:
-            diagnostico = self.capture_page_diagnostics(page, cliente, job, "consolidado_sin_opcion_todos")
-            raise RuntimeError(
-                f"El selector Tipo de Planilla no ofrece 'Todos'. Opciones detectadas: {opciones_tipo}. "
+                "El IESS no conservó los filtros requeridos antes de consultar. "
+                f"Alcance={alcance_seleccionado!r}; Tipo de Planilla={tipo_seleccionado!r}. "
                 f"Diagnóstico: {diagnostico}"
             )
 
