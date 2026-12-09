@@ -498,7 +498,7 @@ def _reporte_cobranza_pdf(cliente, datos):
         Paragraph("<b>ROSA CATALINA LARRIVA CORONEL</b>", estilos["PendientesCell"]),
         Paragraph('<font color="#138a42"><b>C.I.</b> 0102045275</font>', estilos["PendientesCell"]),
         Paragraph('Correo: <font color="#138a42"><u>totalcounts@hotmail.com</u></font>', estilos["PendientesCell"]),
-        Paragraph("Banco Pichincha, Cuenta de ahorros <b>#201799422</b>", estilos["PendientesCell"]),
+        Paragraph("Banco Pichincha, Cuenta de ahorros <b>#2201799422</b>", estilos["PendientesCell"]),
         Paragraph("Banco Bolivariano, Cuenta Corriente <b>#4055010955</b>", estilos["PendientesCell"]),
         Spacer(1, 3 * mm),
         Paragraph(
