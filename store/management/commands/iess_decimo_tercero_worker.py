@@ -92,8 +92,13 @@ class Command(BaseCommand):
         usuario = str(cliente.cediess or "").strip()
         modalidad = job.modalidad or "GENERAL"
         clave = str((cliente.iessdomestica if modalidad == "DOMESTICA" else cliente.claveiess) or "")
-        if not usuario or not clave:
-            self.fail(job, "El cliente no tiene usuario y clave IESS configurados.")
+        if not usuario:
+            self.fail(job, "Falta el usuario de acceso al IESS (campo cediess). Ingrese el usuario en la ficha del cliente.")
+            return
+        if not clave.strip():
+            campo_clave = "iessdomestica" if modalidad == "DOMESTICA" else "claveiess"
+            etiqueta = "doméstica" if modalidad == "DOMESTICA" else "general"
+            self.fail(job, f"No existe una contraseña IESS registrada para la modalidad {etiqueta} (campo {campo_clave}). Ingrese la clave y vuelva a ejecutar la consulta.")
             return
 
         try:
@@ -132,7 +137,32 @@ class Command(BaseCommand):
                 page.wait_for_load_state("domcontentloaded")
                 page.wait_for_timeout(1800)
                 if page.locator("input[name='j_password']").count():
-                    raise RuntimeError("El IESS no aceptó el acceso o mantiene visible el formulario de autenticación.")
+                    try:
+                        texto_login = page.locator("body").inner_text(timeout=5000).lower()
+                    except Exception:
+                        texto_login = ""
+                    if any(palabra in texto_login for palabra in (
+                        "contraseña incorrecta", "clave incorrecta", "usuario o clave incorrectos",
+                        "usuario o contraseña incorrectos", "credenciales incorrectas",
+                        "datos de acceso incorrectos", "password incorrect", "invalid credentials",
+                    )):
+                        raise RuntimeError(
+                            "El IESS rechazó las credenciales: usuario o contraseña incorrectos. "
+                            "Verifique el usuario y la clave registrados para este cliente."
+                        )
+                    if any(palabra in texto_login for palabra in (
+                        "usuario bloqueado", "cuenta bloqueada", "bloqueo de usuario",
+                        "acceso bloqueado", "user locked", "account locked",
+                    )):
+                        raise RuntimeError(
+                            "El usuario de acceso al IESS parece estar bloqueado. "
+                            "Debe recuperar o desbloquear el acceso antes de volver a consultar."
+                        )
+                    raise RuntimeError(
+                        "El IESS no permitió iniciar sesión y mantuvo visible el formulario de acceso. "
+                        "Verifique usuario y contraseña; si son correctos, revise si el portal muestra "
+                        "un aviso de bloqueo o mantenimiento."
+                    )
 
                 self.update_message(job, "Consultando rol actual de trabajadoras domésticas." if modalidad == "DOMESTICA" else "Consultando rol actual de trabajadores.")
                 rol_path = self.download_rol(page, job, cliente)
