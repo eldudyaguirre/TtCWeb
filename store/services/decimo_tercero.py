@@ -26,6 +26,13 @@ CSV_HEADERS = [
 JORNADA_PARCIAL = "16-CTTO TIEMPO Y/O JORNADA PARCIAL"
 CONSTRUCCION_MENSUALIZA = "35-TRABAJADORES DE LA CONSTRUCCION"
 RELACION_EXCLUIDA_DECIMO = "14-OPERARIOS Y APRENDICES DE ARTESANIA - CT"
+ACTIVIDAD_EXCLUIDA_DECIMO = "GERENTE"
+
+
+def _actividad_excluida_decimo(value):
+    """Identifica actividades que no deben integrar el listado del décimo."""
+    actividad = re.sub(r"\\s+", " ", _text(value)).strip().upper()
+    return actividad == ACTIVIDAD_EXCLUIDA_DECIMO
 
 
 def _open_workbook(upload):
@@ -166,7 +173,8 @@ def obtener_cedulas_rol(rol_upload):
     for row in rows:
         cedula = _cedula(_get(row, mapping, "Cédula"))
         relacion = _text(_get(row, mapping, "Relación de Trabajo")).upper()
-        if RELACION_EXCLUIDA_DECIMO in relacion:
+        actividad = _get(row, mapping, "Actividad Sectorial")
+        if RELACION_EXCLUIDA_DECIMO in relacion or _actividad_excluida_decimo(actividad):
             continue
         if cedula and cedula not in cedulas:
             cedulas.append(cedula)
@@ -195,6 +203,7 @@ def procesar_archivos_iess(rol_upload, consolidado_upload, anio, datos_trabajado
         for row in rol_rows
         if _cedula(_get(row, rol_map, "Cédula"))
         and RELACION_EXCLUIDA_DECIMO not in _text(_get(row, rol_map, "Relación de Trabajo")).upper()
+        and not _actividad_excluida_decimo(_get(row, rol_map, "Actividad Sectorial"))
     }
 
     cons_rows, cons_map = _read_rows(
@@ -236,11 +245,19 @@ def procesar_archivos_iess(rol_upload, consolidado_upload, anio, datos_trabajado
         vistos.add(cedula)
 
         relacion = _text(_get(row, rol_map, "Relación de Trabajo")).upper()
+        actividad = _get(row, rol_map, "Actividad Sectorial")
         if RELACION_EXCLUIDA_DECIMO in relacion:
             excluidos.append({
                 "cedula": cedula,
                 "nombre": nombre,
                 "motivo": "Relación de trabajo 14-OPERARIOS Y APRENDICES DE ARTESANIA - CT; excluido del décimo tercero",
+            })
+            continue
+        if _actividad_excluida_decimo(actividad):
+            excluidos.append({
+                "cedula": cedula,
+                "nombre": nombre,
+                "motivo": "Actividad GERENTE; excluido del décimo tercero",
             })
             continue
 
