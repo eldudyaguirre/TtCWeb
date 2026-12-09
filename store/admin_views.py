@@ -22568,8 +22568,11 @@ def admin_decimo_tercero_archivo(request, ruc, accion, nombre):
         data_root() / str(cliente.ruccedcli).strip()
         / "laboral" / carpeta_modalidad / str(anio)
     ).resolve()
-    ruta = (carpeta / nombre_seguro).resolve()
-    if ruta.parent != carpeta or not ruta.is_file() or ruta.is_symlink():
+    ruta_original = carpeta / nombre_seguro
+    if ruta_original.is_symlink():
+        raise Http404("El archivo solicitado no existe.")
+    ruta = ruta_original.resolve()
+    if ruta.parent != carpeta or not ruta.is_file():
         raise Http404("El archivo solicitado no existe.")
 
     if accion == "eliminar":
