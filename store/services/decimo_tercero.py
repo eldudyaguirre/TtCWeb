@@ -25,6 +25,7 @@ CSV_HEADERS = [
 ]
 JORNADA_PARCIAL = "16-CTTO TIEMPO Y/O JORNADA PARCIAL"
 CONSTRUCCION_MENSUALIZA = "35-TRABAJADORES DE LA CONSTRUCCION"
+RELACION_EXCLUIDA_DECIMO = "14-OPERARIOS Y APRENDICES DE ARTESANIA - CT"
 
 
 def _open_workbook(upload):
@@ -164,6 +165,9 @@ def obtener_cedulas_rol(rol_upload):
     cedulas = []
     for row in rows:
         cedula = _cedula(_get(row, mapping, "Cédula"))
+        relacion = _text(_get(row, mapping, "Relación de Trabajo")).upper()
+        if RELACION_EXCLUIDA_DECIMO in relacion:
+            continue
         if cedula and cedula not in cedulas:
             cedulas.append(cedula)
     rol_upload.seek(0)
@@ -190,6 +194,7 @@ def procesar_archivos_iess(rol_upload, consolidado_upload, anio, datos_trabajado
         _cedula(_get(row, rol_map, "Cédula"))
         for row in rol_rows
         if _cedula(_get(row, rol_map, "Cédula"))
+        and RELACION_EXCLUIDA_DECIMO not in _text(_get(row, rol_map, "Relación de Trabajo")).upper()
     }
 
     cons_rows, cons_map = _read_rows(
@@ -229,6 +234,15 @@ def procesar_archivos_iess(rol_upload, consolidado_upload, anio, datos_trabajado
             errores.append(f"La cédula {cedula} aparece más de una vez en el rol actual.")
             continue
         vistos.add(cedula)
+
+        relacion = _text(_get(row, rol_map, "Relación de Trabajo")).upper()
+        if RELACION_EXCLUIDA_DECIMO in relacion:
+            excluidos.append({
+                "cedula": cedula,
+                "nombre": nombre,
+                "motivo": "Relación de trabajo 14-OPERARIOS Y APRENDICES DE ARTESANIA - CT; excluido del décimo tercero",
+            })
+            continue
 
         if cedula_propietario and cedula == cedula_propietario:
             excluidos.append({"cedula": cedula, "nombre": nombre, "motivo": "Propietario del RUC; excluido del décimo tercero"})
