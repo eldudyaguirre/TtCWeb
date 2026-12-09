@@ -232,42 +232,98 @@ class Command(BaseCommand):
         if page.locator("input[type='password']").count():
             raise RuntimeError("La sesión IESS no está autenticada para consultar planillas.")
 
-        selects = page.locator("select")
-        if selects.count() < 2:
-            raise RuntimeError("No se encontraron los selectores de Alcance y Tipo de Planilla.")
-        selects.nth(0).select_option(label="Consolidado")
-        selects.nth(1).select_option(label="Todos")
-        # Usar los IDs reales del formulario JSF. No seleccionar por posición:
-        # el formulario también contiene otros campos de texto (por ejemplo cédula).
-        desde = page.locator("input#consultaPlanillasForm\\:calendarioDesde")
-        hasta = page.locator("input#consultaPlanillasForm\\:calendarioHasta")
-        if desde.count() != 1 or hasta.count() != 1:
-            diagnostico = self.capture_page_diagnostics(page, cliente, job, "consolidado_sin_periodo")
+        # RichFaces 3 / JSF actualiza parcialmente este formulario mediante
+        # A4J.AJAX.Submit. Esperar cada respuesta evita escribir sobre un DOM
+        # que todavía está siendo reemplazado por el servidor.
+        def esperar_ajax_formulario(accion):
+            try:
+                with page.expect_response(
+                    lambda response: (
+                        response.request.method == "POST"
+                        and "consultaPlanillas.jsf" in response.url
+                    ),
+                    timeout=30000,
+                ) as respuesta_info:
+                    accion()
+                respuesta = respuesta_info.value
+                if not respuesta.ok:
+                    raise RuntimeError(
+                        f"El IESS respondió HTTP {respuesta.status} durante la actualización del formulario."
+                    )
+                # Esperar a que RichFaces termine de aplicar el XML parcial.
+                page.wait_for_function(
+                    """() => {
+                        const modal = document.getElementById('panelModalPorFavorEspereContainer');
+                        return !modal || getComputedStyle(modal).display === 'none';
+                    }""",
+                    timeout=30000,
+                )
+                return respuesta
+            except Exception as exc:
+                raise RuntimeError(
+                    "No se pudo confirmar la actualización AJAX del formulario IESS "
+                    f"({type(exc).__name__}: {exc})."
+                ) from exc
+
+        alcance = page.locator("#consultaPlanillasForm\\:comboAlcance")
+        tipo_planilla = page.locator("#consultaPlanillasForm\\:comboTipoPlanilla")
+        if alcance.count() != 1 or tipo_planilla.count() != 1:
+            diagnostico = self.capture_page_diagnostics(page, cliente, job, "consolidado_sin_selectores")
             raise RuntimeError(
-                "No se identificaron exactamente los campos Desde/Hasta del consolidado. "
-                f"Se guardó diagnóstico del formulario en: {diagnostico}"
+                "No se identificaron los selectores reales de Alcance y Tipo de Planilla. "
+                f"Diagnóstico: {diagnostico}"
             )
+
+        # El IESS puede abrir la página con Consolidado/Todos ya seleccionados.
+        # Forzar el evento change es necesario porque onchange contiene el A4J
+        # que actualiza el estado JSF y el ViewState del formulario.
+        esperar_ajax_formulario(lambda: alcance.dispatch_event("change"))
+        alcance = page.locator("#consultaPlanillasForm\\:comboAlcance")
+        tipo_planilla = page.locator("#consultaPlanillasForm\\:comboTipoPlanilla")
+        if alcance.count() != 1 or tipo_planilla.count() != 1:
+            diagnostico = self.capture_page_diagnostics(page, cliente, job, "consolidado_post_alcance")
+            raise RuntimeError(f"El IESS no devolvió los controles después de actualizar Alcance. Diagnóstico: {diagnostico}")
+
+        if alcance.input_value() != "CON":
+            esperar_ajax_formulario(lambda: alcance.select_option(value="CON"))
+        # Tipo de planilla también dispara A4J.AJAX.Submit en el onchange.
+        if tipo_planilla.input_value() != "*":
+            esperar_ajax_formulario(lambda: tipo_planilla.select_option(value="*"))
+        else:
+            # Repetir el evento explícitamente para obtener un ViewState fresco,
+            # igual que al cambiar el selector manualmente en el portal.
+            esperar_ajax_formulario(lambda: tipo_planilla.dispatch_event("change"))
 
         periodo_desde = f"{job.anio - 1}-12"
         periodo_hasta = f"{job.anio}-11"
 
-        # El formulario JSF/RichFaces valida estos campos con eventos de teclado.
-        # Escribir como usuario real y disparar change/blur evita que el servidor
-        # reciba los campos vacíos aunque el DOM haya mostrado el valor local.
-        for campo, valor in ((desde, periodo_desde), (hasta, periodo_hasta)):
-            campo.click()
-            campo.fill("")
-            campo.press_sequentially(valor, delay=90)
-            campo.dispatch_event("input")
-            campo.dispatch_event("change")
-            campo.press("Tab")
+        # Volver a localizar los campos DESPUÉS de las actualizaciones AJAX:
+        # RichFaces puede reemplazar los nodos originales del formulario.
+        desde = page.locator("#consultaPlanillasForm\\:calendarioDesde")
+        hasta = page.locator("#consultaPlanillasForm\\:calendarioHasta")
+        if desde.count() != 1 or hasta.count() != 1:
+            diagnostico = self.capture_page_diagnostics(page, cliente, job, "consolidado_sin_periodo")
+            raise RuntimeError(
+                "No se identificaron los campos Desde/Hasta después de actualizar el formulario. "
+                f"Diagnóstico: {diagnostico}"
+            )
 
-        # Verificar el valor visible y el valor del atributo antes del AJAX.
-        valores_periodo = (desde.input_value().strip(), hasta.input_value().strip())
+        # fill() establece el valor del input y genera el evento input sin
+        # depender del filtro onkeypress del IESS (aceptarCaracteresTiempo).
+        # Luego change + blur notifican al componente JSF antes de consultar.
+        for campo, valor in ((desde, periodo_desde), (hasta, periodo_hasta)):
+            campo.fill(valor)
+            campo.dispatch_event("change")
+            campo.evaluate("(element) => element.blur()")
+
+        valores_periodo = (
+            desde.input_value().strip(),
+            hasta.input_value().strip(),
+        )
         if valores_periodo != (periodo_desde, periodo_hasta):
             diagnostico = self.capture_page_diagnostics(page, cliente, job, "consolidado_periodos_no_guardados")
             raise RuntimeError(
-                "El IESS no conservó los periodos escritos. "
+                "El IESS no conservó los periodos escritos después de actualizar el formulario. "
                 f"Valores detectados: {valores_periodo}. Diagnóstico: {diagnostico}"
             )
 
@@ -276,13 +332,15 @@ class Command(BaseCommand):
             diagnostico = self.capture_page_diagnostics(page, cliente, job, "consolidado_sin_aceptar")
             raise RuntimeError(
                 "No se identificó el botón Aceptar de la consulta consolidada. "
-                f"Se guardó diagnóstico del formulario en: {diagnostico}"
+                f"Diagnóstico: {diagnostico}"
             )
-        aceptar.click()
 
-        # La consulta del consolidado se procesa por Ajax y puede tardar bastante.
-        # No buscar el botón XLS tras una espera fija de 2,5 s: el portal puede
-        # seguir mostrando el modal "Por favor espere..." mientras genera resultados.
+        # El botón no hace un submit HTML tradicional: su onclick ejecuta
+        # A4J.AJAX.Submit y retorna false. Esperar esa respuesta real del IESS.
+        esperar_ajax_formulario(lambda: aceptar.click())
+
+        # La consulta del consolidado puede tardar mientras el IESS genera
+        # la tabla. Esperar el enlace XLS en lugar de depender de una pausa fija.
         excel = None
         ultimo_estado = ""
         for _ in range(90):
@@ -297,8 +355,6 @@ class Command(BaseCommand):
                 excel = candidatos.first
                 break
 
-            # Registrar si el IESS muestra un mensaje de validación/error,
-            # pero seguir esperando mientras el indicador de proceso esté activo.
             try:
                 ultimo_estado = page.locator("body").inner_text(timeout=3000)[-2500:]
             except Exception:
@@ -310,7 +366,7 @@ class Command(BaseCommand):
             raise RuntimeError(
                 "El IESS no mostró el control Excel/XLS después de esperar hasta 90 segundos. "
                 f"Último contenido visible: {ultimo_estado[-700:]}. "
-                f"Se guardó diagnóstico del formulario en: {diagnostico}"
+                f"Diagnóstico: {diagnostico}"
             )
 
         with page.expect_download(timeout=60000) as download_info:
