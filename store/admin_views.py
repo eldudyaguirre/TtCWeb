@@ -22113,6 +22113,32 @@ def admin_decimo_tercero(request, ruc):
     error_xiii = ''
     exito_xiii = ''
     excluidos = []
+
+    if request.method == 'POST' and request.POST.get('accion') == 'guardar_credenciales_iess':
+        nuevo_usuario = request.POST.get('cediess', '').strip()
+        nueva_clave = request.POST.get('clave_iess', '')
+        if not nuevo_usuario:
+            error_xiii = 'El usuario IESS es obligatorio.'
+        elif not nueva_clave.strip() and not str(
+            (cliente.iessdomestica if es_domestica else cliente.claveiess) or ''
+        ).strip():
+            error_xiii = 'No existe una contraseña registrada. Ingresa la nueva contraseña para esta modalidad.'
+        elif len(nuevo_usuario) > 150 or len(nueva_clave) > 255:
+            error_xiii = 'El usuario o la contraseña exceden la longitud permitida.'
+        else:
+            cliente.cediess = nuevo_usuario
+            campos_actualizados = ['cediess']
+            if nueva_clave.strip():
+                campo_clave = 'iessdomestica' if es_domestica else 'claveiess'
+                setattr(cliente, campo_clave, nueva_clave)
+                campos_actualizados.append(campo_clave)
+            cliente.save(update_fields=campos_actualizados)
+            messages.success(
+                request,
+                'Credenciales IESS actualizadas. Ya puedes volver a ejecutar la consulta.'
+            )
+            return redirect(f'{request.path}?anio={anio_seleccionado}&modalidad={modalidad.lower()}')
+
     if request.method == 'POST' and request.POST.get('accion') == 'reenviar_pdf_cliente':
         try:
             pdfs_ministerio = sorted(
