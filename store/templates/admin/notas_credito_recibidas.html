@@ -23,7 +23,7 @@
 <td>{{ row.0 }}</td><td>{{ row.1 }}</td><td>{{ row.2 }}</td><td>{{ row.3 }}</td><td>{{ row.4 }}</td><td>{{ row.5 }}</td><td>{{ row.6 }}</td>
 <td>{{ row.7|floatformat:2 }}</td><td>{{ row.8|floatformat:2 }}</td><td>{{ row.9|floatformat:2 }}</td><td>{{ row.10|floatformat:2 }}</td><td>{{ row.11 }}</td><td>{{ row.12 }}</td><td>{{ row.13 }}</td>
 <td class="nc-rec-row-actions"><button type="button" class="nc-rec-menu" title="Acciones">•••</button><div class="nc-rec-menu-box">
-<button type="button" class="nc-rec-edit" data-ruc-proveedor="{{ row.2|escapejs }}" data-autorizacion="{{ row.6|escapejs }}"><i class="fi fi-rr-edit"></i> Editar</button>
+<button type="button" class="nc-rec-edit" data-ruc-proveedor="{{ row.2|escapejs }}" data-documento="{{ row.5|escapejs }}" data-autorizacion="{{ row.6|escapejs }}"><i class="fi fi-rr-edit"></i> Editar</button>
 <button type="button" class="nc-rec-delete" data-ruc-proveedor="{{ row.2|escapejs }}" data-autorizacion="{{ row.6|escapejs }}"><i class="fi fi-rr-trash"></i> Eliminar</button>
 </div></td>
 </tr>{% empty %}<tr><td colspan="15" class="empty">No existen notas de crédito recibidas para los filtros seleccionados.</td></tr>{% endfor %}</tbody></table>
