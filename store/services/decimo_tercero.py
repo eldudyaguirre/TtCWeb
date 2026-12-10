@@ -31,9 +31,13 @@ ACTIVIDAD_EXCLUIDA_DECIMO = "GERENTE"
 
 
 def _actividad_excluida_decimo(value):
-    """Identifica actividades que no deben integrar el listado del décimo."""
-    actividad = re.sub(r"\s+", " ", _text(value)).strip().upper()
-    return actividad in {ACTIVIDAD_EXCLUIDA_DECIMO, "GERENTE / AFINES"}
+    """Identifica las formas de gerente que no deben integrar el listado del décimo."""
+    actividad = re.sub(r"\s+", " ", _normalizar_nombre(value)).strip().upper()
+    return actividad in {
+        ACTIVIDAD_EXCLUIDA_DECIMO,
+        "GERENTE / AFINES",
+        "109-GERENTE ADMINISTRADOR SIN RELACION DE DEPENDENCIA",
+    }
 
 
 def _open_workbook(upload):
