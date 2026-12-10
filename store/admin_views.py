@@ -5270,6 +5270,175 @@ def _admin_notas_credito_emitidas_filtros(request):
     }
 
 
+
+def _admin_nc_recibida_db(cliente):
+    alias = f'cliente_{cliente.ruccedcli}'
+    if alias not in connections.databases:
+        base = settings.DATABASES['default'].copy()
+        base['NAME'] = cliente.ruccedcli
+        connections.databases[alias] = base
+    return connections[alias]
+
+
+def _admin_nc_recibida_identidad(request):
+    proveedor_ruc = request.POST.get('proveedor_ruc', '').strip() if request.method == 'POST' else request.GET.get('proveedor_ruc', '').strip()
+    documento = request.POST.get('documento', '').strip() if request.method == 'POST' else request.GET.get('documento', '').strip()
+    autorizacion = request.POST.get('autorizacion_original', '').strip() if request.method == 'POST' else request.GET.get('autorizacion', '').strip()
+    partes = documento.split('-')
+    if not proveedor_ruc or len(partes) != 3 or not all(p.strip() for p in partes):
+        return None, 'Identificador incompleto de la nota de crédito.'
+    return {
+        'ruccedprovee': proveedor_ruc,
+        'numest': partes[0].strip(),
+        'numptoemi': partes[1].strip(),
+        'numsec': partes[2].strip(),
+        'numaut': autorizacion,
+    }, None
+
+
+def _admin_nc_recibida_where(cols, identidad):
+    requeridas = ('ruccedprovee', 'numest', 'numptoemi', 'numsec', 'numaut', 'tipcom')
+    faltantes = [campo for campo in requeridas if campo not in cols]
+    if faltantes:
+        raise ValueError('La tabla comprasnue no contiene los campos de identificación necesarios: ' + ', '.join(faltantes))
+    where = (
+        "COALESCE(ruccedprovee::text,'')=%s AND COALESCE(numest::text,'')=%s "
+        "AND COALESCE(numptoemi::text,'')=%s AND COALESCE(numsec::text,'')=%s "
+        "AND COALESCE(numaut::text,'')=%s AND TRIM(tipcom::text)='04'"
+    )
+    params = [
+        identidad['ruccedprovee'], identidad['numest'], identidad['numptoemi'],
+        identidad['numsec'], identidad['numaut'],
+    ]
+    return where, params
+
+
+@admin_required
+def admin_notas_credito_recibidas_editar(request, ruc):
+    """Consulta y actualiza una nota de crédito recibida sin alterar su identidad documental."""
+    if request.method not in ('GET', 'POST'):
+        return JsonResponse({'ok': False, 'error': 'Método no permitido.'}, status=405)
+    cliente = get_object_or_404(Cliente, pk=ruc)
+    identidad, error = _admin_nc_recibida_identidad(request)
+    if error:
+        return JsonResponse({'ok': False, 'error': error}, status=400)
+
+    db = _admin_nc_recibida_db(cliente)
+    campos_editables = (
+        'fecemi', 'numaut', 'baseimpnoobj', 'baseimpiva0', 'baseexenta',
+        'baseimpiva5', 'baseimpiva8', 'baseimpiva12', 'baseimpiva14', 'baseimpiva15',
+        'montoiva5', 'montoiva8', 'montoiva12', 'montoiva14', 'montoiva15',
+        'codtipodoc', 'numestmod', 'numptoemimod', 'numsecmod', 'numautmod',
+    )
+    try:
+        with db.cursor() as cursor:
+            cursor.execute("""
+                SELECT column_name
+                FROM information_schema.columns
+                WHERE table_schema='public' AND table_name='comprasnue'
+            """)
+            cols = {row[0] for row in cursor.fetchall()}
+            if not cols:
+                return JsonResponse({'ok': False, 'error': 'No se encontró la tabla comprasnue.'}, status=404)
+            where, params = _admin_nc_recibida_where(cols, identidad)
+            disponibles = [campo for campo in campos_editables if campo in cols]
+            if request.method == 'GET':
+                if not disponibles:
+                    return JsonResponse({'ok': False, 'error': 'No se encontraron campos editables para esta nota.'}, status=500)
+                cursor.execute(
+                    f"SELECT {', '.join(chr(34) + campo + chr(34) for campo in disponibles)} FROM comprasnue WHERE {where}",
+                    params,
+                )
+                filas = cursor.fetchall()
+                if len(filas) != 1:
+                    return JsonResponse({
+                        'ok': False,
+                        'error': 'No se encontró una nota única con esos datos.' if not filas else
+                                 'La identificación coincide con varias notas. No se puede editar de forma segura.',
+                    }, status=404 if not filas else 409)
+                nota = dict(zip(disponibles, filas[0]))
+                for campo, valor in list(nota.items()):
+                    if hasattr(valor, 'isoformat'):
+                        nota[campo] = valor.isoformat()
+                    elif valor is None:
+                        nota[campo] = ''
+                    else:
+                        nota[campo] = str(valor)
+                return JsonResponse({'ok': True, 'nota': nota})
+
+            valores = {}
+            for campo in disponibles:
+                if campo in request.POST:
+                    valor = request.POST.get(campo, '').strip()
+                    valores[campo] = valor or None
+            if not valores:
+                return JsonResponse({'ok': False, 'error': 'No se recibieron cambios para guardar.'}, status=400)
+            if 'fecemi' in valores and valores['fecemi']:
+                try:
+                    datetime.strptime(valores['fecemi'], '%Y-%m-%d')
+                except ValueError:
+                    return JsonResponse({'ok': False, 'error': 'La fecha de emisión no es válida.'}, status=400)
+            sets = ', '.join('"' + campo + '"=%s' for campo in valores)
+            cursor.execute(
+                f"UPDATE comprasnue SET {sets} WHERE {where} RETURNING numest",
+                [*valores.values(), *params],
+            )
+            actualizados = cursor.fetchall()
+            if len(actualizados) != 1:
+                db.rollback()
+                return JsonResponse({
+                    'ok': False,
+                    'error': 'No se encontró la nota o la identificación coincide con varios registros. No se guardaron cambios.',
+                }, status=404 if not actualizados else 409)
+        db.commit()
+        return JsonResponse({'ok': True, 'message': 'Nota de crédito actualizada correctamente.'})
+    except Exception as exc:
+        db.rollback()
+        return JsonResponse({
+            'ok': False,
+            'error': f'No se pudo actualizar la nota de crédito: {type(exc).__name__}: {exc}',
+        }, status=500)
+
+
+@admin_required
+def admin_notas_credito_recibidas_eliminar(request, ruc):
+    """Elimina una nota de crédito recibida solo cuando su identificación es única."""
+    if request.method != 'POST':
+        return JsonResponse({'ok': False, 'error': 'Método no permitido.'}, status=405)
+    cliente = get_object_or_404(Cliente, pk=ruc)
+    identidad, error = _admin_nc_recibida_identidad(request)
+    if error:
+        return JsonResponse({'ok': False, 'error': error}, status=400)
+    db = _admin_nc_recibida_db(cliente)
+    try:
+        with db.cursor() as cursor:
+            cursor.execute("""
+                SELECT column_name
+                FROM information_schema.columns
+                WHERE table_schema='public' AND table_name='comprasnue'
+            """)
+            cols = {row[0] for row in cursor.fetchall()}
+            if not cols:
+                return JsonResponse({'ok': False, 'error': 'No se encontró la tabla comprasnue.'}, status=404)
+            where, params = _admin_nc_recibida_where(cols, identidad)
+            cursor.execute(f"DELETE FROM comprasnue WHERE {where} RETURNING numest", params)
+            eliminadas = cursor.fetchall()
+            if len(eliminadas) != 1:
+                db.rollback()
+                return JsonResponse({
+                    'ok': False,
+                    'error': 'No se encontró la nota o la identificación coincide con varios registros. No se eliminó ningún registro.',
+                }, status=404 if not eliminadas else 409)
+        db.commit()
+        return JsonResponse({'ok': True, 'message': 'Nota de crédito eliminada correctamente.'})
+    except Exception as exc:
+        db.rollback()
+        return JsonResponse({
+            'ok': False,
+            'error': f'No se pudo eliminar la nota de crédito: {type(exc).__name__}: {exc}',
+        }, status=500)
+
+
 @admin_required
 def admin_notas_credito_emitidas(request, ruc):
     from .views import _cliente_db
