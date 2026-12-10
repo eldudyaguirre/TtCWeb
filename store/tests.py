@@ -3,7 +3,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import SimpleTestCase
 from openpyxl import Workbook
 
-from .services.decimo_tercero import procesar_archivos_iess
+from .services.decimo_tercero import obtener_cedulas_rol, procesar_archivos_iess
 
 
 def excel_upload(rows, name):
@@ -58,6 +58,39 @@ class DecimoTerceroIessTests(SimpleTestCase):
         self.assertEqual(por_cedula["0100000001"][6], "27")
         self.assertEqual(por_cedula["0100000001"][12], "X")
         self.assertEqual(por_cedula["0100000002"][12], "")
+
+    def test_excluye_gerente_administrador_sin_relacion_de_dependencia(self):
+        filas_rol = [
+            ["N°", "Nombre", "Cédula", "Actividad", "Actividad Sectorial", "Relación de Trabajo", "Forma Pago"],
+            [1, "ADMINISTRADOR APELLIDO NOMBRE", "0100000004", "109-GERENTE ADMINISTRADOR SIN RELACIÓN DE DEPENDENCIA", "123", "06-CODIGO DEL TRABAJO - CT", "P"],
+            [2, "EMPLEADO APELLIDO NOMBRE", "0100000005", "EMPLEADO", "456", "06-CODIGO DEL TRABAJO - CT", "P"],
+        ]
+
+        cedulas = obtener_cedulas_rol(excel_upload(filas_rol, "rol.xlsx"))
+        self.assertEqual(cedulas, ["0100000005"])
+
+        rol = excel_upload(filas_rol, "rol.xlsx")
+        consolidado = excel_upload([
+            ["", "Consolidado de Planillas"],
+            ["", "Periodo", "Cédula", "Nombre", "Rel. Trabajo", "Sueldo", "Días"],
+            ["", "2026-11", "0100000004", "ADMINISTRADOR APELLIDO NOMBRE", "06", 1200, 30],
+            ["", "2026-11", "0100000005", "EMPLEADO APELLIDO NOMBRE", "06", 700, 30],
+        ], "consolidado.xlsx")
+
+        resultado = procesar_archivos_iess(
+            rol,
+            consolidado,
+            2026,
+            {"0100000005": {"sexo": "M"}},
+            ruc="0190000000001",
+        )
+
+        self.assertEqual(resultado["incluidos"], 1)
+        self.assertEqual(
+            resultado["excluidos"][0]["motivo"],
+            "Actividad GERENTE; excluido del décimo",
+        )
+        self.assertEqual(resultado["filas"][0][0], "0100000005")
 
     def test_normaliza_enie_y_asigna_360_dias_a_parcial_con_12_periodos(self):
         rol = excel_upload([
