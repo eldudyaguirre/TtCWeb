@@ -14,6 +14,10 @@ from datetime import datetime, timedelta
 from urllib.parse import urlencode
 from django.shortcuts import get_object_or_404, redirect, render
 from django.conf import settings
+from django.core.mail import EmailMultiAlternatives
+from django.core.validators import validate_email
+from django.core.exceptions import ValidationError
+from django.utils.html import escape
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.contrib.auth.hashers import check_password, make_password
@@ -22235,26 +22239,604 @@ def admin_enviar_declaraciones_correo(request, ruc, tipo):
 
 @admin_required
 def admin_decimo_tercero(request, ruc):
-    """Muestra la pantalla de gestión anual del décimo tercero.
-
-    En esta primera etapa se integra la interfaz. La conexión IESS, el
-    procesamiento del CSV y la carga documental se habilitarán posteriormente.
-    """
+    """Prepara la revisión del Décimo Tercero general o doméstico."""
     cliente = get_object_or_404(Cliente, pk=ruc)
+    modalidad = "DOMESTICA" if (request.POST.get("modalidad") or request.GET.get("modalidad")) == "domestica" or (request.POST.get("modalidad") or request.GET.get("modalidad")) == "DOMESTICA" else "GENERAL"
+    es_domestica = modalidad == "DOMESTICA"
+    carpeta_modalidad = "XIII_DOMESTICA" if es_domestica else "XIII"
     anio_actual = timezone.localdate().year
-    anio_anterior = anio_actual - 1
     anios_formulario = list(range(anio_actual - 5, anio_actual + 2))
     try:
-        anio_seleccionado = int(request.GET.get('anio', anio_actual))
+        anio_seleccionado = int(request.POST.get('anio') if request.method == 'POST' else request.GET.get('anio', anio_actual))
     except (TypeError, ValueError):
         anio_seleccionado = anio_actual
     if anio_seleccionado not in anios_formulario:
         anio_seleccionado = anio_actual
+
+    from .models.iess_decimo_tercero_job import IessDecimoTerceroJob
+    iess_job = IessDecimoTerceroJob.objects.filter(
+        cliente=cliente, anio=anio_seleccionado, modalidad=modalidad
+    ).first()
+
+    from .services.archivos.storage import data_root
+    import json
+    carpeta_resultados = (
+        data_root() / str(cliente.ruccedcli).strip()
+        / 'laboral' / carpeta_modalidad / str(anio_seleccionado)
+    )
+    resultado_path = (
+        carpeta_resultados / f'resultado_iess_xiii_{modalidad.lower()}_{iess_job.pk}.json'
+        if iess_job else None
+    )
+    manual_resultado_path = carpeta_resultados / f'resultado_manual_xiii_{modalidad.lower()}_{anio_seleccionado}.json'
+
+    # Automático y manual comparten la misma pantalla de revisión. Si existen
+    # ambos resultados, se presenta el último que fue procesado o actualizado.
+    candidatos_resultado = []
+    if (
+        resultado_path
+        and iess_job.estado == IessDecimoTerceroJob.Estado.COMPLETADO
+        and resultado_path.is_file()
+    ):
+        candidatos_resultado.append(resultado_path)
+    if manual_resultado_path.is_file():
+        candidatos_resultado.append(manual_resultado_path)
+
+    resultado_origen_path = (
+        max(candidatos_resultado, key=lambda path: path.stat().st_mtime_ns)
+        if candidatos_resultado else None
+    )
+    resultado_xiii = {}
+    if resultado_origen_path:
+        try:
+            resultado_xiii = json.loads(resultado_origen_path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            resultado_xiii = {}
+            resultado_origen_path = None
+    manual_resultado = (
+        resultado_xiii
+        if resultado_origen_path == manual_resultado_path
+        else {}
+    )
+    error_xiii = ''
+    exito_xiii = ''
+    excluidos = []
+
+    if request.method == 'POST' and request.POST.get('accion') == 'guardar_credenciales_iess':
+        nuevo_usuario = request.POST.get('cediess', '').strip()
+        nueva_clave = request.POST.get('clave_iess', '')
+        if not nuevo_usuario:
+            error_xiii = 'El usuario IESS es obligatorio.'
+        elif not nueva_clave.strip() and not str(
+            (cliente.iessdomestica if es_domestica else cliente.claveiess) or ''
+        ).strip():
+            error_xiii = 'No existe una contraseña registrada. Ingresa la nueva contraseña para esta modalidad.'
+        elif len(nuevo_usuario) > 150 or len(nueva_clave) > 255:
+            error_xiii = 'El usuario o la contraseña exceden la longitud permitida.'
+        else:
+            cliente.cediess = nuevo_usuario
+            campos_actualizados = ['cediess']
+            if nueva_clave.strip():
+                campo_clave = 'iessdomestica' if es_domestica else 'claveiess'
+                setattr(cliente, campo_clave, nueva_clave)
+                campos_actualizados.append(campo_clave)
+            cliente.save(update_fields=campos_actualizados)
+            messages.success(
+                request,
+                'Credenciales IESS actualizadas. Ya puedes volver a ejecutar la consulta.'
+            )
+            return redirect(f'{request.path}?anio={anio_seleccionado}&modalidad={modalidad.lower()}')
+
+    if request.method == 'POST' and request.POST.get('accion') == 'reenviar_pdf_cliente':
+        try:
+            pdfs_ministerio = sorted(
+                (
+                    item for item in carpeta_resultados.glob('R.U.C._*.pdf')
+                    if item.is_file()
+                ),
+                key=lambda item: item.stat().st_mtime,
+                reverse=True,
+            )
+            if not pdfs_ministerio:
+                raise ValueError('No existe un PDF del Ministerio guardado para este año y modalidad.')
+            pdf_guardado_path = pdfs_ministerio[0]
+            destinatario = (cliente.corelectr or '').strip().lower()
+            try:
+                validate_email(destinatario)
+            except ValidationError:
+                raise ValueError('El cliente no tiene un correo electrónico válido registrado.')
+            asunto = 'Formulario de Decimo Tercera Remuneración'
+            cuerpo_texto = (
+                f"Estimado/a {cliente.nomclient or 'cliente'},\\n\\n"
+                "Adjuntamos nuevamente el formulario de Decimos Tercera Remuneración.\\n\\n"
+                "Saludos cordiales,\\nTotalCounts"
+            )
+            nombre_cliente = escape(cliente.nomclient or 'cliente')
+            html = (
+                '<div style="font-family:Arial,sans-serif;max-width:680px;margin:auto;color:#263238;background:#fff">'
+                '<div style="padding:25px;text-align:center">'
+                '<img src="https://www.totalcounts.com.ec/static/images/logosvg.svg" '
+                'alt="TotalCounts" width="190" style="max-width:100%;height:auto">'
+                '</div>'
+                '<div style="padding:30px">'
+                '<div style="color:#bd1020;font-weight:bold">COMUNICACIÓN A CLIENTES</div>'
+                '<h1 style="font-size:24px;line-height:1.3">Formulario de Decimo Tercera Remuneración</h1>'
+                f'<p style="font-size:15px;line-height:1.75">Estimado/a {nombre_cliente},</p>'
+                '<p style="font-size:15px;line-height:1.75">Adjuntamos nuevamente el formulario de Decimos Tercera Remuneración.</p>'
+                '</div>'
+                '<div style="padding:18px;text-align:center;color:#718096;font-size:12px">'
+                'TotalCounts · Cuentas con nosotros</div></div>'
+            )
+            correo = EmailMultiAlternatives(
+                subject=asunto,
+                body=cuerpo_texto,
+                from_email=settings.DEFAULT_FROM_EMAIL,
+                to=[destinatario],
+            )
+            correo.attach_alternative(html, 'text/html')
+            correo.attach(
+                pdf_guardado_path.name,
+                pdf_guardado_path.read_bytes(),
+                'application/pdf',
+            )
+            enviado = correo.send(fail_silently=False)
+            if not enviado:
+                raise RuntimeError('El servidor de correo no confirmó el envío.')
+            messages.success(request, f'Formulario reenviado correctamente a {destinatario}.')
+        except Exception as exc:
+            messages.error(request, f'No se pudo reenviar el formulario: {exc}')
+        return redirect(f'{request.path}?anio={anio_seleccionado}&modalidad={modalidad.lower()}')
+
+    if request.method == 'POST' and request.POST.get('accion') == 'subir_documentos':
+        from .services.archivos.storage import data_root
+        carpeta_documentos = (
+            data_root() / str(cliente.ruccedcli).strip()
+            / 'laboral' / carpeta_modalidad / str(anio_seleccionado)
+        )
+        documentos_subidos = [
+            ('pdf_ministerio', 'ministerio', {'.pdf'}, 'PDF del Ministerio de Trabajo'),
+            ('constancia_correo', 'constancia_correo', {'.pdf', '.png', '.jpg', '.jpeg'}, 'Constancia del correo electrónico'),
+        ]
+        pendientes = []
+        pdf_guardado_path = None
+        try:
+            for campo, nombre_base, extensiones, etiqueta in documentos_subidos:
+                archivo = request.FILES.get(campo)
+                if not archivo:
+                    continue
+                extension = Path(archivo.name).suffix.lower()
+                if extension not in extensiones:
+                    permitidas = ', '.join(sorted(extensiones))
+                    raise ValueError(f'{etiqueta}: formato no permitido. Usa {permitidas}.')
+                if archivo.size <= 0:
+                    raise ValueError(f'{etiqueta}: el archivo está vacío.')
+                if archivo.size > 15 * 1024 * 1024:
+                    raise ValueError(f'{etiqueta}: el tamaño máximo permitido es 15 MB.')
+                if extension == '.pdf':
+                    contenido = archivo.read()
+                    archivo.seek(0)
+                    if not contenido.startswith(b'%PDF-'):
+                        raise ValueError(f'{etiqueta}: el archivo no parece ser un PDF válido.')
+                pendientes.append((archivo, nombre_base, extension, etiqueta))
+            if not pendientes:
+                raise ValueError('Selecciona al menos uno de los documentos para cargar.')
+            carpeta_documentos.mkdir(parents=True, exist_ok=True)
+            for archivo, nombre_base, extension, etiqueta in pendientes:
+                if nombre_base == 'constancia_correo':
+                    for anterior in carpeta_documentos.glob('constancia_correo.*'):
+                        if anterior.is_file():
+                            anterior.unlink()
+                    nombre = nombre_base + extension
+                else:
+                    # Conserva el nombre original del formulario emitido por el
+                    # Ministerio (incluye RUC y número de formulario).
+                    nombre = Path(archivo.name.replace('\\\\', '/')).name
+                    if not nombre or nombre in {'.', '..'}:
+                        raise ValueError('El nombre del PDF del Ministerio no es válido.')
+                ruta_guardada = carpeta_documentos / nombre
+                ruta_guardada.write_bytes(archivo.read())
+                if nombre_base == 'ministerio':
+                    pdf_guardado_path = ruta_guardada
+
+            if pdf_guardado_path and request.POST.get('enviar_pdf_cliente') == 'si':
+                destinatario = (cliente.corelectr or '').strip().lower()
+                try:
+                    validate_email(destinatario)
+                except ValidationError:
+                    messages.error(
+                        request,
+                        'El PDF se guardó, pero no se envió porque el cliente no tiene un correo electrónico válido registrado.',
+                    )
+                else:
+                    asunto = 'Formulario de Decimo Tercera Remuneración'
+                    cuerpo_texto = (
+                        f"Estimado/a {cliente.nomclient or 'cliente'},\n\n"
+                        "Adjuntamos el formulario de Decimos Tercera Remuneración.\n\n"
+                        "Saludos cordiales,\nTotalCounts"
+                    )
+                    nombre_cliente = escape(cliente.nomclient or 'cliente')
+                    html = (
+                        '<div style="font-family:Arial,sans-serif;max-width:680px;margin:auto;color:#263238;background:#fff">'
+                        '<div style="padding:25px;text-align:center">'
+                        '<img src="https://www.totalcounts.com.ec/static/images/logosvg.svg" '
+                        'alt="TotalCounts" width="190" style="max-width:100%;height:auto">'
+                        '</div>'
+                        '<div style="padding:30px">'
+                        '<div style="color:#bd1020;font-weight:bold">COMUNICACIÓN A CLIENTES</div>'
+                        '<h1 style="font-size:24px;line-height:1.3">Formulario de Decimo Tercera Remuneración</h1>'
+                        f'<p style="font-size:15px;line-height:1.75">Estimado/a {nombre_cliente},</p>'
+                        '<p style="font-size:15px;line-height:1.75">Adjuntamos el formulario de Decimos Tercera Remuneración.</p>'
+                        '</div>'
+                        '<div style="padding:18px;text-align:center;color:#718096;font-size:12px">'
+                        'TotalCounts · Cuentas con nosotros</div></div>'
+                    )
+                    try:
+                        correo = EmailMultiAlternatives(
+                            subject=asunto,
+                            body=cuerpo_texto,
+                            from_email=settings.DEFAULT_FROM_EMAIL,
+                            to=[destinatario],
+                        )
+                        correo.attach_alternative(html, 'text/html')
+                        correo.attach(
+                            pdf_guardado_path.name,
+                            pdf_guardado_path.read_bytes(),
+                            'application/pdf',
+                        )
+                        enviado = correo.send(fail_silently=False)
+                        if not enviado:
+                            raise RuntimeError('El servidor de correo no confirmó el envío.')
+                        messages.success(
+                            request,
+                            f'PDF guardado y enviado correctamente a {destinatario}.',
+                        )
+                    except Exception as exc:
+                        messages.error(
+                            request,
+                            f'El PDF se guardó, pero no se pudo enviar al cliente: {exc}',
+                        )
+            else:
+                messages.success(
+                    request,
+                    'Documentos del Ministerio de Trabajo y constancia de correo guardados correctamente.',
+                )
+            return redirect(f'{request.path}?anio={anio_seleccionado}&modalidad={modalidad.lower()}')
+        except Exception as exc:
+            error_xiii = str(exc)
+
+    # La ruta elegida identifica el resultado activo para guardar la revisión.\n\n    if request.method == 'POST' and request.POST.get('accion') == 'guardar_revision_xiii':
+        # Guardar sobre el mismo origen que se está mostrando, sea automático o manual.
+        resultado_edicion_path = resultado_origen_path
+        try:
+            if not resultado_edicion_path.is_file():
+                raise ValueError('No existe un resultado procesado para editar.')
+            resultado_edicion = json.loads(resultado_edicion_path.read_text(encoding='utf-8'))
+            filas_edicion = resultado_edicion.get('filas', [])
+            for indice, fila in enumerate(filas_edicion):
+                prefijo = f'fila_{indice}_'
+                fila[1] = request.POST.get(prefijo + 'nombres', fila[1]).strip()
+                fila[2] = request.POST.get(prefijo + 'apellidos', fila[2]).strip()
+                sexo = request.POST.get(prefijo + 'sexo', fila[3]).strip().upper()
+                if sexo not in {'', 'M', 'F'}:
+                    raise ValueError(f'Fila {indice + 1}: el sexo debe ser M, F o quedar vacío.')
+                fila[3] = sexo
+                fila[4] = request.POST.get(prefijo + 'ocupacion', fila[4]).strip()
+                for campo, etiqueta in ((5, 'total ganado'), (6, 'días laborados'), (9, 'horas semanales')):
+                    valor = request.POST.get(prefijo + str(campo), fila[campo]).strip().replace(',', '.')
+                    if valor:
+                        try:
+                            numero = Decimal(valor)
+                            if not numero.is_finite() or numero < 0:
+                                raise InvalidOperation
+                        except (InvalidOperation, ValueError):
+                            raise ValueError(f'Fila {indice + 1}: {etiqueta} debe ser un número válido no negativo.')
+                    fila[campo] = valor
+                deposito = request.POST.get(prefijo + 'deposito', fila[7]).strip().upper()
+                if deposito and deposito not in {'P', 'A', 'RP', 'RA'}:
+                    raise ValueError(f'Fila {indice + 1}: tipo de depósito no válido.')
+                fila[7] = deposito
+                for campo in (8, 12):
+                    valor = request.POST.get(prefijo + str(campo), fila[campo]).strip().upper()
+                    if valor not in {'', 'X'}:
+                        raise ValueError(f'Fila {indice + 1}: usa X o deja el campo vacío.')
+                    fila[campo] = valor
+                # Reglas vigentes del formato: discapacidad y valor retenido
+                # se mantienen vacíos en todos los registros.
+                fila[10] = ''
+                fila[11] = ''
+            resultado_edicion_path.write_text(json.dumps(resultado_edicion, ensure_ascii=False), encoding='utf-8')
+            # Un CSV anterior deja de ser vigente cuando se modifica la revisión.
+            csv_revision = resultado_edicion_path.parent / f'decimo_tercero_{anio_seleccionado}.csv'
+            if csv_revision.exists():
+                csv_revision.unlink()
+            resultado_xiii = resultado_edicion
+            manual_resultado = resultado_edicion if 'resultado_manual' in str(resultado_edicion_path) else manual_resultado
+            messages.success(request, 'Cambios guardados. Revisa nuevamente la información antes de generar el CSV.')
+            return redirect(f'{request.path}?anio={anio_seleccionado}&modalidad={modalidad.lower()}')
+        except Exception as exc:
+            error_xiii = f'No se pudieron guardar los cambios: {exc}'
+
+    if request.method == 'POST' and request.POST.get('accion') == 'procesar_archivos':
+        rol = request.FILES.get('rol_iess')
+        consolidado = request.FILES.get('consolidado_iess')
+        if not rol or not consolidado:
+            error_xiii = 'Selecciona los dos archivos Excel descargados del IESS.'
+        elif any(Path(upload.name).suffix.lower() not in {'.xls', '.xlsx'} for upload in (rol, consolidado)):
+            error_xiii = 'Formato no válido. Selecciona únicamente archivos Excel .xls o .xlsx.'
+        elif any(upload.size <= 0 or upload.size > 25 * 1024 * 1024 for upload in (rol, consolidado)):
+            error_xiii = 'Cada archivo debe tener contenido y pesar como máximo 25 MB.'
+        else:
+            try:
+                from .views import _cliente_db
+                from .services.decimo_tercero import obtener_cedulas_rol, procesar_archivos_iess
+                cedulas = obtener_cedulas_rol(rol)
+                datos_trabajadores = {}
+                if cedulas:
+                    marcadores = ','.join(['%s'] * len(cedulas))
+                    with _cliente_db(cliente).cursor() as cursor:
+                        cursor.execute(
+                            f"""SELECT TRIM(cedula::text), sexo
+                                FROM trabajadores
+                                WHERE TRIM(cedula::text) IN ({marcadores})""",
+                            cedulas,
+                        )
+                        datos_trabajadores = {
+                            str(row[0]).strip(): {'sexo': row[1]}
+                            for row in cursor.fetchall()
+                        }
+                rol.seek(0)
+                consolidado.seek(0)
+                resultado = procesar_archivos_iess(
+                    rol, consolidado, anio_seleccionado, datos_trabajadores,
+                    ruc=cliente.ruccedcli,
+                )
+                carpeta_manual = manual_resultado_path.parent
+                carpeta_manual.mkdir(parents=True, exist_ok=True)
+                # Un resultado nuevo invalida cualquier CSV aprobado anteriormente.
+                csv_anterior = carpeta_manual / f'decimo_tercero_{anio_seleccionado}.csv'
+                if csv_anterior.is_file():
+                    csv_anterior.unlink()
+                for upload, base in ((rol, 'rol_iess_manual'), (consolidado, 'consolidado_iess_manual')):
+                    upload.seek(0)
+                    extension = Path(upload.name).suffix.lower()
+                    (carpeta_manual / f'{base}{extension}').write_bytes(upload.read())
+                temporal = manual_resultado_path.with_suffix('.json.tmp')
+                temporal.write_text(json.dumps(resultado, ensure_ascii=False), encoding='utf-8')
+                temporal.replace(manual_resultado_path)
+                resultado_xiii = resultado
+                manual_resultado = resultado
+                messages.success(
+                    request,
+                    f"Archivos procesados correctamente: {resultado.get('incluidos', 0)} trabajador(es) incluidos. Revisa los resultados y aprueba el CSV.",
+                )
+                return redirect(f'{request.path}?anio={anio_seleccionado}&modalidad={modalidad.lower()}')
+            except Exception as exc:
+                error_xiii = f'No se pudieron procesar los Excel: {type(exc).__name__}: {exc}'
+
+    if not es_domestica and request.method == 'POST' and request.POST.get('accion') == 'aprobar_generar_csv':
+        if not resultado_xiii or not resultado_origen_path or not resultado_origen_path.is_file():
+            error_xiii = 'No hay resultados procesados pendientes de aprobación para este periodo.'
+        elif request.POST.get('confirmacion') != 'APROBAR':
+            error_xiii = 'Confirma expresamente la revisión antes de generar el CSV.'
+        else:
+            try:
+                # La aprobación recibe también los campos de revisión del mismo
+                # formulario; así no se pierden cambios al aprobar directamente.
+                resultado_aprobacion = json.loads(
+                    resultado_origen_path.read_text(encoding='utf-8')
+                )
+                if resultado_aprobacion.get('declaracion_cero'):
+                    raise ValueError(
+                        'El IESS confirmó que no hay trabajadores en el rol. '
+                        'No corresponde generar un CSV: presenta el formulario del Ministerio '
+                        'de Trabajo con valores en cero.'
+                    )
+                filas_aprobacion = resultado_aprobacion.get('filas', [])
+                for indice, fila in enumerate(filas_aprobacion):
+                    prefijo = f'fila_{indice}_'
+                    fila[1] = request.POST.get(prefijo + 'nombres', fila[1]).strip()
+                    fila[2] = request.POST.get(prefijo + 'apellidos', fila[2]).strip()
+                    sexo = request.POST.get(prefijo + 'sexo', fila[3]).strip().upper()
+                    if sexo not in {'', 'M', 'F'}:
+                        raise ValueError(f'Fila {indice + 1}: el sexo debe ser M, F o quedar vacío.')
+                    fila[3] = sexo
+                    fila[4] = request.POST.get(prefijo + 'ocupacion', fila[4]).strip()
+                    for campo, etiqueta in ((5, 'total ganado'), (6, 'días laborados'), (9, 'horas semanales')):
+                        valor = request.POST.get(prefijo + str(campo), fila[campo]).strip().replace(',', '.')
+                        if valor:
+                            try:
+                                numero = Decimal(valor)
+                                if not numero.is_finite() or numero < 0:
+                                    raise InvalidOperation
+                            except (InvalidOperation, ValueError):
+                                raise ValueError(f'Fila {indice + 1}: {etiqueta} debe ser un número válido no negativo.')
+                        fila[campo] = valor
+                    deposito = request.POST.get(prefijo + 'deposito', fila[7]).strip().upper()
+                    if deposito and deposito not in {'P', 'A', 'RP', 'RA'}:
+                        raise ValueError(f'Fila {indice + 1}: tipo de depósito no válido.')
+                    fila[7] = deposito
+                    for campo in (8, 12):
+                        valor = request.POST.get(prefijo + str(campo), fila[campo]).strip().upper()
+                        if valor not in {'', 'X'}:
+                            raise ValueError(f'Fila {indice + 1}: usa X o deja el campo vacío.')
+                        fila[campo] = valor
+                    fila[10] = ''
+                    fila[11] = ''
+                from .services.archivos.storage import data_root
+                from .services.decimo_tercero import generar_csv
+                # Persistir la revisión aprobada antes de generar el archivo.
+                resultado_origen_path.write_text(
+                    json.dumps(resultado_aprobacion, ensure_ascii=False),
+                    encoding='utf-8',
+                )
+                resultado_xiii = resultado_aprobacion
+                carpeta_aprobacion = (
+                    data_root() / str(cliente.ruccedcli).strip()
+                    / 'laboral' / carpeta_modalidad / str(anio_seleccionado)
+                )
+                carpeta_aprobacion.mkdir(parents=True, exist_ok=True)
+                ruta_csv = carpeta_aprobacion / f'decimo_tercero_{anio_seleccionado}.csv'
+                ruta_csv.write_bytes(generar_csv(resultado_aprobacion))
+                messages.success(request, f"CSV generado tras aprobación: {resultado_xiii.get('incluidos', 0)} trabajador(es).")
+                return redirect(f'{request.path}?anio={anio_seleccionado}&modalidad={modalidad.lower()}')
+            except Exception as exc:
+                error_xiii = f'No se pudo generar el CSV: {exc}'
+
+    from .services.archivos.storage import data_root
+    carpeta = (
+        data_root() / str(cliente.ruccedcli).strip()
+        / 'laboral' / carpeta_modalidad / str(anio_seleccionado)
+    )
+    excluidos = request.session.get('xiii_excluidos', {}).get(str(anio_seleccionado), [])
+    registros = []
+    if carpeta.exists():
+        registros = [
+            {'nombre': item.name, 'tamano': item.stat().st_size}
+            for item in sorted(carpeta.iterdir(), key=lambda item: item.name.lower())
+            if item.is_file()
+        ]
     return render(request, 'admin/decimo_tercero.html', {
         'cliente': cliente,
         'db_name': str(cliente.ruccedcli).strip(),
         'anio_actual': anio_seleccionado,
         'anio_anterior': anio_seleccionado - 1,
         'anios_formulario': anios_formulario,
-        'registros': [],
+        'registros': registros,
+        'error_xiii': error_xiii,
+        'exito_xiii': exito_xiii,
+        'csv_disponible': (not es_domestica and (carpeta / f'decimo_tercero_{anio_seleccionado}.csv').exists()),
+        'pdf_ministerio_disponible': any(
+            item.is_file() and item.suffix.lower() == '.pdf' and item.name.startswith('R.U.C._')
+            for item in carpeta.iterdir()
+        ) if carpeta.exists() else False,
+        'constancias_correo': [
+            item.name for item in carpeta.glob('constancia_correo.*')
+            if item.is_file() and item.suffix.lower() in {'.pdf', '.png', '.jpg', '.jpeg'}
+        ] if carpeta.exists() else [],
+        'excluidos': (resultado_xiii.get('excluidos', []) if resultado_xiii else excluidos),
+        'resultado_xiii': resultado_xiii,
+        'iess_job': iess_job,
+        'iess_credenciales': bool(str(cliente.cediess or '').strip() and str((cliente.iessdomestica if es_domestica else cliente.claveiess) or '').strip()),
+        'modalidad': modalidad,
+        'es_domestica': es_domestica,
     })
+
+
+@admin_required
+def admin_decimo_tercero_archivo(request, ruc, accion, nombre):
+    """Permite visualizar, descargar o eliminar un archivo del periodo XIII."""
+    if accion not in {"ver", "descargar", "eliminar"}:
+        raise Http404("Acción no válida.")
+    if accion == "eliminar" and request.method != "POST":
+        return HttpResponse("Método no permitido.", status=405)
+    if accion != "eliminar" and request.method != "GET":
+        return HttpResponse("Método no permitido.", status=405)
+
+    cliente = get_object_or_404(Cliente, pk=ruc)
+    try:
+        anio = int(request.GET.get("anio") or request.POST.get("anio"))
+    except (TypeError, ValueError):
+        raise Http404("Año inválido.")
+    if not 2000 <= anio <= 2100:
+        raise Http404("Año inválido.")
+
+    modalidad = str(request.GET.get("modalidad") or request.POST.get("modalidad") or "general").upper()
+    if modalidad not in {"GENERAL", "DOMESTICA"}:
+        raise Http404("Modalidad inválida.")
+    carpeta_modalidad = "XIII_DOMESTICA" if modalidad == "DOMESTICA" else "XIII"
+
+    # Solo se acepta el nombre de un archivo contenido directamente en la
+    # carpeta del periodo; no se permiten rutas relativas ni traversal.
+    nombre_seguro = Path(nombre).name
+    if not nombre_seguro or nombre_seguro != nombre or nombre_seguro in {".", ".."}:
+        raise Http404("Nombre de archivo inválido.")
+
+    from .services.archivos.storage import data_root
+    carpeta = (
+        data_root() / str(cliente.ruccedcli).strip()
+        / "laboral" / carpeta_modalidad / str(anio)
+    ).resolve()
+    ruta_original = carpeta / nombre_seguro
+    if ruta_original.is_symlink():
+        raise Http404("El archivo solicitado no existe.")
+    ruta = ruta_original.resolve()
+    if ruta.parent != carpeta or not ruta.is_file():
+        raise Http404("El archivo solicitado no existe.")
+
+    if accion == "eliminar":
+        ruta.unlink()
+        messages.success(request, f"Archivo eliminado: {nombre_seguro}")
+        return redirect(
+            f"/totalcounts/clientes/{cliente.ruccedcli}/laboral/xiii/"
+            f"?anio={anio}&modalidad={modalidad.lower()}"
+        )
+
+    mime = mimetypes.guess_type(ruta.name)[0] or "application/octet-stream"
+    respuesta = FileResponse(
+        ruta.open("rb"),
+        as_attachment=(accion == "descargar"),
+        filename=ruta.name,
+        content_type=mime,
+    )
+    if accion == "ver":
+        respuesta["Content-Disposition"] = f'inline; filename="{ruta.name}"'
+        respuesta["X-Content-Type-Options"] = "nosniff"
+    return respuesta
+
+
+@admin_required
+def admin_decimo_tercero_descargar(request, ruc):
+    """Descarga el CSV generado para el año seleccionado."""
+    cliente = get_object_or_404(Cliente, pk=ruc)
+    try:
+        anio = int(request.GET.get('anio'))
+    except (TypeError, ValueError):
+        raise Http404('Año inválido.')
+    from .services.archivos.storage import data_root
+    ruta = (
+        data_root() / str(cliente.ruccedcli).strip()
+        / 'laboral' / 'XIII' / str(anio)
+        / f'decimo_tercero_{anio}.csv'
+    )
+    if not ruta.is_file():
+        raise Http404('No existe un CSV generado para este año.')
+    return FileResponse(
+        ruta.open('rb'),
+        as_attachment=True,
+        filename=ruta.name,
+        content_type='text/csv; charset=utf-8',
+    )
+
+
+@admin_required
+def admin_decimo_tercero_documento(request, ruc, tipo):
+    """Descarga los documentos de respaldo del Décimo Tercero del año seleccionado."""
+    cliente = get_object_or_404(Cliente, pk=ruc)
+    try:
+        anio = int(request.GET.get('anio'))
+    except (TypeError, ValueError):
+        raise Http404('Año inválido.')
+    if not 2000 <= anio <= 2100:
+        raise Http404('Año inválido.')
+
+    modalidad = 'DOMESTICA' if request.GET.get('modalidad') == 'domestica' else 'GENERAL'
+    carpeta_modalidad = 'XIII_DOMESTICA' if modalidad == 'DOMESTICA' else 'XIII'
+    from .services.archivos.storage import data_root
+    carpeta = (
+        data_root() / str(cliente.ruccedcli).strip()
+        / 'laboral' / carpeta_modalidad / str(anio)
+    )
+    permitidos = {
+        'ministerio': [
+            item.name for item in carpeta.iterdir()
+            if item.is_file() and item.suffix.lower() == '.pdf' and item.name.startswith('R.U.C._')
+        ] if carpeta.exists() else [],
+        'correo': ['constancia_correo.pdf', 'constancia_correo.png', 'constancia_correo.jpg', 'constancia_correo.jpeg'],
+    }
+    if tipo not in permitidos:
+        raise Http404('Documento no válido.')
+    ruta = next((carpeta / nombre for nombre in permitidos[tipo] if (carpeta / nombre).is_file()), None)
+    if not ruta:
+        raise Http404('El documento solicitado no está disponible.')
+    mime = 'application/pdf' if ruta.suffix.lower() == '.pdf' else ('image/png' if ruta.suffix.lower() == '.png' else 'image/jpeg')
+    return FileResponse(ruta.open('rb'), as_attachment=True, filename=ruta.name, content_type=mime)
