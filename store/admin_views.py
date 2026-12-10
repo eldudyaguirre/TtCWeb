@@ -5281,35 +5281,27 @@ def _admin_nc_recibida_db(cliente):
 
 
 def _admin_nc_recibida_identidad(request):
-    proveedor_ruc = request.POST.get('proveedor_ruc', '').strip() if request.method == 'POST' else request.GET.get('proveedor_ruc', '').strip()
-    documento = request.POST.get('documento', '').strip() if request.method == 'POST' else request.GET.get('documento', '').strip()
-    autorizacion = request.POST.get('autorizacion_original', '').strip() if request.method == 'POST' else request.GET.get('autorizacion', '').strip()
-    partes = documento.split('-')
-    if not proveedor_ruc or len(partes) != 3 or not all(p.strip() for p in partes):
-        return None, 'Identificador incompleto de la nota de crédito.'
+    datos = request.POST if request.method == 'POST' else request.GET
+    proveedor_ruc = datos.get('proveedor_ruc', '').strip()
+    autorizacion = datos.get('autorizacion_original', '').strip() or datos.get('autorizacion', '').strip()
+    if not proveedor_ruc or not autorizacion:
+        return None, 'Se requiere el RUC del proveedor y el número de autorización.'
     return {
         'ruccedprovee': proveedor_ruc,
-        'numest': partes[0].strip(),
-        'numptoemi': partes[1].strip(),
-        'numsec': partes[2].strip(),
         'numaut': autorizacion,
     }, None
 
 
 def _admin_nc_recibida_where(cols, identidad):
-    requeridas = ('ruccedprovee', 'numest', 'numptoemi', 'numsec', 'numaut', 'tipcom')
+    requeridas = ('ruccedprovee', 'numaut', 'tipcom')
     faltantes = [campo for campo in requeridas if campo not in cols]
     if faltantes:
         raise ValueError('La tabla comprasnue no contiene los campos de identificación necesarios: ' + ', '.join(faltantes))
     where = (
-        "COALESCE(ruccedprovee::text,'')=%s AND COALESCE(numest::text,'')=%s "
-        "AND COALESCE(numptoemi::text,'')=%s AND COALESCE(numsec::text,'')=%s "
-        "AND COALESCE(numaut::text,'')=%s AND TRIM(tipcom::text)='04'"
+        "COALESCE(ruccedprovee::text,'')=%s AND COALESCE(numaut::text,'')=%s "
+        "AND TRIM(tipcom::text)='04'"
     )
-    params = [
-        identidad['ruccedprovee'], identidad['numest'], identidad['numptoemi'],
-        identidad['numsec'], identidad['numaut'],
-    ]
+    params = [identidad['ruccedprovee'], identidad['numaut']]
     return where, params
 
 
