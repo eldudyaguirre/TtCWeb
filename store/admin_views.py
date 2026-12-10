@@ -5313,6 +5313,25 @@ def _admin_nc_recibida_where(cols, identidad):
     return where, params
 
 
+def _admin_nc_recibida_identidad_eliminar(request):
+    proveedor_ruc = request.POST.get('proveedor_ruc', '').strip()
+    autorizacion = request.POST.get('autorizacion_original', '').strip()
+    if not proveedor_ruc or not autorizacion:
+        return None, 'Se requiere el RUC del proveedor y el número de autorización.'
+    return {'ruccedprovee': proveedor_ruc, 'numaut': autorizacion}, None
+
+
+def _admin_nc_recibida_where_eliminar(cols, identidad):
+    requeridas = ('ruccedprovee', 'numaut', 'tipcom')
+    faltantes = [campo for campo in requeridas if campo not in cols]
+    if faltantes:
+        raise ValueError('La tabla comprasnue no contiene los campos de identificación necesarios: ' + ', '.join(faltantes))
+    return (
+        "COALESCE(ruccedprovee::text,'')=%s AND COALESCE(numaut::text,'')=%s AND TRIM(tipcom::text)='04'",
+        [identidad['ruccedprovee'], identidad['numaut']],
+    )
+
+
 @admin_required
 def admin_notas_credito_recibidas_editar(request, ruc):
     """Consulta y actualiza una nota de crédito recibida sin alterar su identidad documental."""
@@ -5406,7 +5425,7 @@ def admin_notas_credito_recibidas_eliminar(request, ruc):
     if request.method != 'POST':
         return JsonResponse({'ok': False, 'error': 'Método no permitido.'}, status=405)
     cliente = get_object_or_404(Cliente, pk=ruc)
-    identidad, error = _admin_nc_recibida_identidad(request)
+    identidad, error = _admin_nc_recibida_identidad_eliminar(request)
     if error:
         return JsonResponse({'ok': False, 'error': error}, status=400)
     db = _admin_nc_recibida_db(cliente)
@@ -5420,7 +5439,7 @@ def admin_notas_credito_recibidas_eliminar(request, ruc):
             cols = {row[0] for row in cursor.fetchall()}
             if not cols:
                 return JsonResponse({'ok': False, 'error': 'No se encontró la tabla comprasnue.'}, status=404)
-            where, params = _admin_nc_recibida_where(cols, identidad)
+            where, params = _admin_nc_recibida_where_eliminar(cols, identidad)
             cursor.execute(f"DELETE FROM comprasnue WHERE {where} RETURNING numest", params)
             eliminadas = cursor.fetchall()
             if len(eliminadas) != 1:
