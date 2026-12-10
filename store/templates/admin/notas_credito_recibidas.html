@@ -23,8 +23,8 @@
 <td>{{ row.0 }}</td><td>{{ row.1 }}</td><td>{{ row.2 }}</td><td>{{ row.3 }}</td><td>{{ row.4 }}</td><td>{{ row.5 }}</td><td>{{ row.6 }}</td>
 <td>{{ row.7|floatformat:2 }}</td><td>{{ row.8|floatformat:2 }}</td><td>{{ row.9|floatformat:2 }}</td><td>{{ row.10|floatformat:2 }}</td><td>{{ row.11 }}</td><td>{{ row.12 }}</td><td>{{ row.13 }}</td>
 <td class="nc-rec-row-actions"><button type="button" class="nc-rec-menu" title="Acciones">•••</button><div class="nc-rec-menu-box">
-<button type="button" class="nc-rec-edit" data-ruc-proveedor="{{ row.2|escapejs }}" data-documento="{{ row.5|escapejs }}" data-autorizacion="{{ row.6|escapejs }}"><i class="fi fi-rr-edit"></i> Editar</button>
-<button type="button" class="nc-rec-delete" data-ruc-proveedor="{{ row.2|escapejs }}" data-documento="{{ row.5|escapejs }}" data-autorizacion="{{ row.6|escapejs }}"><i class="fi fi-rr-trash"></i> Eliminar</button>
+<button type="button" class="nc-rec-edit" data-ruc-proveedor="{{ row.2|escapejs }}" data-autorizacion="{{ row.6|escapejs }}"><i class="fi fi-rr-edit"></i> Editar</button>
+<button type="button" class="nc-rec-delete" data-ruc-proveedor="{{ row.2|escapejs }}" data-autorizacion="{{ row.6|escapejs }}"><i class="fi fi-rr-trash"></i> Eliminar</button>
 </div></td>
 </tr>{% empty %}<tr><td colspan="15" class="empty">No existen notas de crédito recibidas para los filtros seleccionados.</td></tr>{% endfor %}</tbody></table>
 </div>
@@ -99,7 +99,7 @@ document.querySelectorAll('.nc-rec-edit').forEach(btn=>btn.addEventListener('cli
 }));
 form.addEventListener('submit',async e=>{e.preventDefault();try{const r=await fetch("{% url 'admin_notas_credito_recibidas_editar' ruc=cliente.ruccedcli %}",{method:'POST',body:new FormData(form),headers:{'X-CSRFToken':csrf,'X-Requested-With':'XMLHttpRequest'}});const d=await r.json();if(!r.ok||!d.ok)throw new Error(d.error||'No se pudo guardar la nota.');alert('Nota de crédito actualizada correctamente.');location.reload()}catch(err){alert(err.message)}});
 document.querySelectorAll('.nc-rec-delete').forEach(btn=>btn.addEventListener('click',async()=>{if(!confirm('¿Estás seguro de eliminar esta nota de crédito recibida? Esta acción no se puede deshacer.'))return;
- const fd=new FormData();fd.append('proveedor_ruc',btn.dataset.rucProveedor||'');fd.append('documento',btn.dataset.documento||'');fd.append('autorizacion',btn.dataset.autorizacion||'');
+ const fd=new FormData();fd.append('proveedor_ruc',btn.dataset.rucProveedor||'');fd.append('autorizacion_original',btn.dataset.autorizacion||'');
  try{const r=await fetch("{% url 'admin_notas_credito_recibidas_eliminar' ruc=cliente.ruccedcli %}",{method:'POST',body:fd,headers:{'X-CSRFToken':csrf,'X-Requested-With':'XMLHttpRequest'}});const d=await r.json();if(!r.ok||!d.ok)throw new Error(d.error||'No se pudo eliminar la nota.');alert('Nota de crédito eliminada correctamente.');location.reload()}catch(err){alert(err.message)}
 }));
 })();
