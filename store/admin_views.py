@@ -5346,7 +5346,7 @@ def admin_notas_credito_recibidas_editar(request, ruc):
                 if not disponibles:
                     return JsonResponse({'ok': False, 'error': 'No se encontraron campos editables para esta nota.'}, status=500)
                 cursor.execute(
-                    f"SELECT {', '.join('"' + campo + '"' for campo in disponibles)} FROM comprasnue WHERE {where}",
+                    f"SELECT {', '.join(chr(34) + campo + chr(34) for campo in disponibles)} FROM comprasnue WHERE {where}",
                     params,
                 )
                 filas = cursor.fetchall()
