@@ -5,6 +5,7 @@ from io import BytesIO
 from pathlib import Path
 import csv
 import re
+import unicodedata
 
 from openpyxl import load_workbook
 
@@ -82,6 +83,16 @@ def _text(value):
     if isinstance(value, float) and value.is_integer():
         value = int(value)
     return str(value).strip()
+
+
+def _normalizar_nombre(value):
+    """Quita tildes y diacríticos para el formato de carga del Ministerio."""
+    texto = _text(value)
+    return "".join(
+        caracter
+        for caracter in unicodedata.normalize("NFKD", texto)
+        if not unicodedata.combining(caracter)
+    )
 
 
 def _decimal(value, label):
@@ -276,9 +287,9 @@ def procesar_archivos_iess(rol_upload, consolidado_upload, anio, datos_trabajado
         sexo = _sex(info.get("sexo"))
 
         nombres, apellidos = _split_person_name(nombre)
-        # El archivo de carga del Ministerio de Trabajo no admite la letra Ñ.
-        nombres = nombres.replace("Ñ", "N").replace("ñ", "n")
-        apellidos = apellidos.replace("Ñ", "N").replace("ñ", "n")
+        # El archivo de carga del Ministerio de Trabajo se prepara sin tildes ni Ñ.
+        nombres = _normalizar_nombre(nombres)
+        apellidos = _normalizar_nombre(apellidos)
         ocupacion = _text(_get(row, rol_map, "Actividad Sectorial"))
         relacion = _text(_get(row, rol_map, "Relación de Trabajo")).upper()
         deposito = _text(_get(row, rol_map, "Forma Pago")).upper()
