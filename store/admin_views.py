@@ -22347,9 +22347,9 @@ def admin_decimo_tercero(request, ruc):
                 raise ValueError('El cliente no tiene un correo electrónico válido registrado.')
             asunto = 'Formulario de Decimo Tercera Remuneración'
             cuerpo_texto = (
-                f"Estimado/a {cliente.nomclient or 'cliente'},\\n\\n"
-                "Adjuntamos nuevamente el formulario de Decimos Tercera Remuneración.\\n\\n"
-                "Saludos cordiales,\\nTotalCounts"
+                f"Estimado/a {cliente.nomclient or 'cliente'},\n\n"
+                "Adjuntamos nuevamente el formulario de Decimos Tercera Remuneración.\n\n"
+                "Saludos cordiales,\nTotalCounts"
             )
             nombre_cliente = escape(cliente.nomclient or 'cliente')
             html = (
@@ -22504,7 +22504,9 @@ def admin_decimo_tercero(request, ruc):
         except Exception as exc:
             error_xiii = str(exc)
 
-    # La ruta elegida identifica el resultado activo para guardar la revisión.\n\n    if request.method == 'POST' and request.POST.get('accion') == 'guardar_revision_xiii':
+    # La ruta elegida identifica el resultado activo para guardar la revisión.
+
+    if request.method == 'POST' and request.POST.get('accion') == 'guardar_revision_xiii':
         # Guardar sobre el mismo origen que se está mostrando, sea automático o manual.
         resultado_edicion_path = resultado_origen_path
         try:
