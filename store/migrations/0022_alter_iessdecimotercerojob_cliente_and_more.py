@@ -34,14 +34,4 @@ class Migration(migrations.Migration):
                 max_length=12,
             ),
         ),
-        migrations.AlterField(
-            model_name="iessrdepjob",
-            name="cliente",
-            field=models.ForeignKey(
-                db_column="cliente_ruc",
-                on_delete=django.db.models.deletion.PROTECT,
-                related_name="iess_rdep_jobs",
-                to="store.cliente",
-            ),
-        ),
     ]
