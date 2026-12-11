@@ -98,6 +98,59 @@
     </script>
 </div>
 
+<div class="admin-card" id="sri-recuperacion-puntual" style="padding:24px;margin-top:20px;">
+    <h2 style="margin-top:0;">Recuperación puntual de facturas SRI</h2>
+    <p>Busca una factura que no se pudo importar durante la sincronización. Conta consultará únicamente la fecha indicada y no volverá a procesar el mes completo.</p>
+    <form method="post" autocomplete="off">
+        {% csrf_token %}
+        <input type="hidden" name="accion" value="recuperar_venta_puntual">
+        <div class="conta-sri-fields" style="display:grid;grid-template-columns:minmax(220px,1.2fr) minmax(170px,.8fr) minmax(220px,1fr);gap:14px;align-items:end;">
+            <div>
+                <label for="sri-recuperacion-ruc"><strong>RUC del cliente</strong></label>
+                <input
+                    id="sri-recuperacion-ruc"
+                    name="ruc"
+                    type="text"
+                    class="form-control"
+                    inputmode="numeric"
+                    minlength="13"
+                    maxlength="13"
+                    pattern="[0-9]{13}"
+                    placeholder="0195166099001"
+                    value="{{ ruc|default:'' }}"
+                    required>
+            </div>
+            <div>
+                <label for="sri-recuperacion-fecha"><strong>Fecha de factura</strong></label>
+                <input
+                    id="sri-recuperacion-fecha"
+                    name="fecha_factura"
+                    type="date"
+                    class="form-control"
+                    value="{{ fecha_factura|default:'' }}"
+                    required>
+            </div>
+            <div>
+                <label for="sri-recuperacion-numero"><strong>Número de factura</strong></label>
+                <input
+                    id="sri-recuperacion-numero"
+                    name="numero_factura"
+                    type="text"
+                    class="form-control"
+                    placeholder="001-201-000022127"
+                    pattern="[0-9]{3}-[0-9]{3}-[0-9]{9}"
+                    maxlength="17"
+                    value="{{ numero_factura|default:'' }}"
+                    required>
+            </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:18px;">
+            <button type="submit" class="btn btn-primary">↻ Recuperar solo esta factura</button>
+            <span style="font-size:13px;color:#666;">Se valida la clave de acceso y se evita guardar duplicados.</span>
+        </div>
+    </form>
+</div>
+
 <div id="sri-progreso" class="admin-card" style="padding:24px; margin-top:20px; display:{% if sri_job %}block{% else %}none{% endif %};">
     <h2 style="margin-top:0;">Sincronización SRI</h2>
     <div id="sri-estado" style="font-size:18px;font-weight:600;">Iniciando...</div>
@@ -479,6 +532,39 @@
                         escaparHtml(detalle) +
                         "</div>";
                     erroresLista.appendChild(bloque);
+
+                    // Permitir prellenar la recuperación puntual desde un error
+                    // que identifique fecha y número de factura.
+                    if (fechaFactura && /^\d{3}-\d{3}-\d{9}$/.test(numeroFactura)) {
+                        const recuperar = document.createElement("button");
+                        recuperar.type = "button";
+                        recuperar.className = "btn btn-primary";
+                        recuperar.style.cssText = "margin:8px 0 4px;padding:7px 12px;font-size:13px;";
+                        recuperar.textContent = "↻ Recuperar esta factura";
+                        recuperar.addEventListener("click", function () {
+                            let fechaIso = String(fechaFactura).trim();
+                            if (/^\d{2}\/\d{2}\/\d{4}$/.test(fechaIso)) {
+                                const partes = fechaIso.split("/");
+                                fechaIso = partes[2] + "-" + partes[1] + "-" + partes[0];
+                            }
+                            if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaIso)) {
+                                alert("El error no contiene una fecha válida para recuperar la factura.");
+                                return;
+                            }
+                            const rucRecuperacion = document.getElementById("sri-recuperacion-ruc");
+                            const fechaRecuperacion = document.getElementById("sri-recuperacion-fecha");
+                            const numeroRecuperacion = document.getElementById("sri-recuperacion-numero");
+                            if (rucRecuperacion) rucRecuperacion.value = data.ruc || "";
+                            if (fechaRecuperacion) fechaRecuperacion.value = fechaIso;
+                            if (numeroRecuperacion) numeroRecuperacion.value = numeroFactura;
+                            document.getElementById("sri-recuperacion-puntual")?.scrollIntoView({
+                                behavior: "smooth",
+                                block: "center"
+                            });
+                            numeroRecuperacion?.focus();
+                        });
+                        bloque.appendChild(recuperar);
+                    }
                 });
             } else {
                 erroresDetalle.style.display = "none";
