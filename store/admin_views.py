@@ -20980,6 +20980,47 @@ def admin_conta_sri_status(request):
 
 
 @admin_required
+def _conta_recuperar_venta_puntual(usuario, ruc, fecha_factura, numero_factura):
+    """Encola la recuperación de una sola factura emitida en Conta."""
+    import json
+    import os
+    from urllib import error, request
+
+    base_url = os.getenv('CONTA_URL', 'http://127.0.0.1:2408').rstrip('/')
+    token = os.getenv('CONTA_INTERNAL_TOKEN', '').strip()
+    if not token:
+        raise RuntimeError('CONTA_INTERNAL_TOKEN no está configurado en TotalCounts.')
+
+    payload = json.dumps({
+        'ruc': ruc,
+        'fecha_factura': fecha_factura,
+        'numero_factura': numero_factura,
+    }).encode('utf-8')
+    req = request.Request(
+        f'{base_url}/api/v1/admin/sri/ventas/recuperar-factura',
+        data=payload,
+        headers={
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'X-TotalCounts-Internal': token,
+            'X-TotalCounts-User': usuario,
+        },
+        method='POST',
+    )
+    try:
+        with request.urlopen(req, timeout=20) as response:
+            return json.loads(response.read().decode('utf-8'))
+    except error.HTTPError as exc:
+        body = exc.read().decode('utf-8', errors='replace')
+        try:
+            detail = json.loads(body).get('detail', body)
+        except json.JSONDecodeError:
+            detail = body
+        raise RuntimeError(f'Conta respondió HTTP {exc.code}: {detail}') from exc
+    except error.URLError as exc:
+        raise RuntimeError(f'No se pudo conectar con Conta: {exc.reason}') from exc
+
+
 def admin_conta(request):
     """Panel de Conta dentro del administrador autenticado de TotalCounts."""
     from datetime import datetime
@@ -20988,6 +21029,7 @@ def admin_conta(request):
     ruc = request.POST.get('ruc', '').strip() if request.method == 'POST' else request.GET.get('ruc', '').strip()
     anio = request.POST.get('anio', '').strip() if request.method == 'POST' else request.GET.get('anio', '').strip()
     mes = request.POST.get('mes', '').strip() if request.method == 'POST' else request.GET.get('mes', '').strip()
+    accion = request.POST.get('accion', '').strip() if request.method == 'POST' else request.GET.get('accion', '').strip()
 
     if not anio:
         anio = str(datetime.now().year)
@@ -21011,6 +21053,33 @@ def admin_conta(request):
                     conversation_id=request.session.session_key or 'admin',
                 )
             except RuntimeError as exc:
+                error = str(exc)
+
+    elif request.method == 'POST' and accion == 'recuperar_venta_puntual':
+        cliente = clientes.filter(ruccedcli=ruc).first()
+        if cliente is None:
+            error = 'El RUC no corresponde a un cliente activo.'
+        else:
+            try:
+                fecha_factura = request.POST.get('fecha_factura', '').strip()
+                numero_factura = request.POST.get('numero_factura', '').strip()
+                if not fecha_factura:
+                    raise ValueError('Selecciona la fecha de la factura.')
+                if not numero_factura:
+                    raise ValueError('Ingresa el número de factura.')
+                usuario = request.session.get(ADMIN_USERNAME_KEY, 'ADMIN')
+                resultado = _conta_recuperar_venta_puntual(
+                    usuario=usuario,
+                    ruc=str(cliente.ruccedcli).strip(),
+                    fecha_factura=fecha_factura,
+                    numero_factura=numero_factura,
+                )
+                sri_job = resultado.get('job_id')
+                messages.success(
+                    request,
+                    f'Recuperación puntual de la factura {numero_factura} enviada al worker SRI.',
+                )
+            except (ValueError, RuntimeError) as exc:
                 error = str(exc)
 
     elif request.method == 'POST' and request.POST.get('accion') in ('sincronizar_compras', 'sincronizar_ventas', 'sincronizar_notas_credito_emitidas', 'sincronizar_notas_credito_recibidas', 'sincronizar_retenciones_recibidas', 'sincronizar_retenciones_emitidas', 'validar_ventas'):
@@ -21089,6 +21158,8 @@ def admin_conta(request):
             'ruc': ruc,
             'anio': anio,
             'mes': mes,
+            'accion': accion,
+            'ruc': ruc,
             'resultado': resultado,
             'sri_job': sri_job,
             'respuesta_ia': respuesta_ia,
