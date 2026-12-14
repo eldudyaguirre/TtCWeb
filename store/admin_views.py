@@ -21159,7 +21159,6 @@ def admin_conta(request):
             'anio': anio,
             'mes': mes,
             'accion': accion,
-            'ruc': ruc,
             'fecha_factura': request.POST.get('fecha_factura', '').strip() if request.method == 'POST' else '',
             'numero_factura': request.POST.get('numero_factura', '').strip() if request.method == 'POST' else '',
             'resultado': resultado,
