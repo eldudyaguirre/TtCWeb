@@ -513,8 +513,10 @@
                     const pagina = error.pagina != null ? "Página " + error.pagina : "";
                     const fila = error.fila != null ? " · Fila " + error.fila : "";
                     const detalle = error.detalle || "Error sin detalle";
-                    const fechaFactura = error.fecha_factura || error.fecha || "";
-                    const numeroFactura = error.numero_factura || "";
+                    const fechaDetectada = String(detalle).match(/(?:fecha(?: de factura)?\s*:?\s*)(\d{2}\/\d{2}\/\d{4}|\d{4}-\d{2}-\d{2})/i);
+                    const numeroDetectado = String(detalle).match(/\b\d{3}-\d{3}-\d{9}\b/);
+                    const fechaFactura = error.fecha_factura || error.fecha || (fechaDetectada ? fechaDetectada[1] : "");
+                    const numeroFactura = error.numero_factura || (numeroDetectado ? numeroDetectado[0] : "");
                     const clienteError = error.cliente || "";
                     const numRetencion = error.num_retencion || "";
                     const proveedor = error.proveedor_retencion || "";
