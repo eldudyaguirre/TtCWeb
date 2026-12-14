@@ -20979,7 +20979,6 @@ def admin_conta_sri_status(request):
         return JsonResponse({'error': str(exc)}, status=502)
 
 
-@admin_required
 def _conta_recuperar_venta_puntual(usuario, ruc, fecha_factura, numero_factura):
     """Encola la recuperación de una sola factura emitida en Conta."""
     import json
@@ -21021,6 +21020,7 @@ def _conta_recuperar_venta_puntual(usuario, ruc, fecha_factura, numero_factura):
         raise RuntimeError(f'No se pudo conectar con Conta: {exc.reason}') from exc
 
 
+@admin_required
 def admin_conta(request):
     """Panel de Conta dentro del administrador autenticado de TotalCounts."""
     from datetime import datetime
