@@ -3,9 +3,7 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
-from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -58,25 +56,23 @@ def inicio(request):
         seleccionada = get_object_or_404(GestionSUT, pk=gestion_id)
     else:
         seleccionada = gestiones.first()
+
     filas = []
-    page_obj = None
     temas = []
-    busqueda = request.GET.get("q", "").strip()
+    areas = []
     if seleccionada:
         temas = list(seleccionada.temas.order_by("numero"))
-        trabajadores_qs = seleccionada.trabajadores.filter(asegurado_en_anio=True)
-        if busqueda:
-            trabajadores_qs = trabajadores_qs.filter(
-                Q(cedula__icontains=busqueda) | Q(nombre__icontains=busqueda)
-            )
-        page_obj = Paginator(trabajadores_qs.order_by("nombre"), 100).get_page(request.GET.get("page"))
-        trabajadores = list(page_obj.object_list)
+        trabajadores = list(
+            seleccionada.trabajadores.filter(asegurado_en_anio=True).order_by("nombre")
+        )
+        areas = sorted({trabajador.area for trabajador in trabajadores if trabajador.area})
         registros = RegistroCapacitacionSUT.objects.filter(
             trabajador__in=trabajadores
         ).select_related("tema")
         por_trabajador = {}
         for registro in registros:
             por_trabajador.setdefault(registro.trabajador_id, {})[registro.tema_id] = registro.horas
+
         for trabajador in trabajadores:
             mapa = por_trabajador.get(trabajador.pk, {})
             filas.append({
@@ -86,16 +82,16 @@ def inicio(request):
                     for tema in temas
                 ],
             })
+
     return render(request, "certificados_sut/gestion.html", {
         "gestiones": gestiones,
         "seleccionada": seleccionada,
         "temas": temas,
         "filas": filas,
-        "page_obj": page_obj,
-        "busqueda": busqueda,
+        "trabajadores_count": len(filas),
+        "areas_text": "\n".join(areas),
         "anio_actual": date.today().year,
     })
-
 
 @require_POST
 def guardar_gestion(request):
@@ -104,6 +100,11 @@ def guardar_gestion(request):
         anio = int(request.POST.get("anio", ""))
         if not 2000 <= anio <= 2100:
             raise ValueError("Selecciona un año entre 2000 y 2100.")
+        if anio != gestion.anio:
+            raise ValueError(
+                "No se puede cambiar el año de una gestión existente. "
+                "Crea una nueva gestión para el otro año."
+            )
         empresa = request.POST.get("empresa", "").strip()
         if not empresa:
             raise ValueError("Ingresa el nombre de la empresa.")
@@ -220,19 +221,61 @@ def guardar_registros(request):
     _proteger(request)
     gestion = get_object_or_404(GestionSUT, pk=request.POST.get("gestion_id"))
     ids = request.POST.getlist("trabajador_ids")
-    if not ids:
-        messages.error(request, "No se recibieron trabajadores para guardar.")
-        return _volver(gestion.pk)
-    trabajadores = list(gestion.trabajadores.filter(pk__in=ids, asegurado_en_anio=True))
+    trabajadores = list(
+        gestion.trabajadores.filter(pk__in=ids, asegurado_en_anio=True)
+    )
     temas = list(gestion.temas.order_by("numero"))
     usuario = str(request.session.get("admin_username", "SA"))[:80]
+    areas_validas = {
+        area.strip()
+        for area in re.split(r"[\n,;]+", request.POST.get("areas_text", ""))
+        if area.strip()
+    }
+
     try:
+        anio = int(request.POST.get("anio", ""))
+        if not 2000 <= anio <= 2100:
+            raise ValueError("Selecciona un año entre 2000 y 2100.")
+        empresa = request.POST.get("empresa", "").strip()
+        if not empresa:
+            raise ValueError("Ingresa el nombre de la empresa.")
+        fecha_inicio = _leer_fecha(request.POST.get("fecha_inicio", ""))
+        fecha_fin = _leer_fecha(request.POST.get("fecha_fin", ""))
+        if fecha_inicio and fecha_fin and fecha_fin < fecha_inicio:
+            raise ValueError("La fecha final no puede ser anterior a la inicial.")
+
         with transaction.atomic():
+            gestion.anio = anio
+            gestion.empresa = empresa
+            gestion.ruc = re.sub("[^0-9]", "", request.POST.get("ruc", ""))[:13]
+            gestion.telefono = request.POST.get("telefono", "").strip()
+            gestion.email = request.POST.get("email", "").strip()
+            gestion.profesional = (
+                request.POST.get("profesional", "").strip() or PROFESIONAL_INICIAL
+            )
+            gestion.responsable_uath = request.POST.get("responsable_uath", "").strip()
+            gestion.fecha_inicio = fecha_inicio
+            gestion.fecha_fin = fecha_fin
+            gestion.save()
+
+            for tema in temas:
+                nombre = request.POST.get(f"tema_{tema.numero}", tema.nombre).strip()
+                if not nombre:
+                    raise ValueError(f"El tema {tema.numero} no puede quedar vacío.")
+                tema.nombre = nombre[:255]
+                tema.save(update_fields=["nombre"])
+
             for trabajador in trabajadores:
-                trabajador.area = request.POST.get(
+                area = request.POST.get(
                     f"area_{trabajador.pk}", trabajador.area
                 ).strip()[:150]
+                if area and areas_validas and area not in areas_validas:
+                    raise ValueError(
+                        f"El área de {trabajador.nombre} no está en la lista de áreas."
+                    )
+                trabajador.area = area
                 trabajador.save(update_fields=["area", "actualizado_en"])
+
                 for tema in temas:
                     valor = request.POST.get(
                         f"horas_{trabajador.pk}_{tema.pk}", "0"
@@ -251,7 +294,12 @@ def guardar_registros(request):
                         tema=tema,
                         defaults={"horas": horas, "actualizado_por": usuario},
                     )
-        messages.success(request, f"Se guardaron los registros de {len(trabajadores)} trabajadores.")
+
+        messages.success(
+            request,
+            f"Se guardaron los datos de la gestión y las capacitaciones de "
+            f"{len(trabajadores)} trabajadores."
+        )
     except ValueError as exc:
         messages.error(request, str(exc))
     return _volver(gestion.pk)
