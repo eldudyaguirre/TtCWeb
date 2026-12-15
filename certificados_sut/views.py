@@ -54,6 +54,59 @@ def _obtener_datos(request):
 
 def inicio(request):
     _proteger(request)
+    gestion_id = request.GET.get("gestion_id")
+    if gestion_id:
+        try:
+            gestion_pk = int(gestion_id)
+        except (TypeError, ValueError):
+            raise Http404("La gestión SUT solicitada no existe.")
+        from .models import GestionSUT, RegistroCapacitacionSUT
+        try:
+            gestion = GestionSUT.objects.get(pk=gestion_pk)
+        except GestionSUT.DoesNotExist:
+            raise Http404("La gestión SUT solicitada no existe.")
+
+        temas_guardados = list(gestion.temas.order_by("numero"))
+        trabajadores_guardados = list(
+            gestion.trabajadores.filter(asegurado_en_anio=True).order_by("nombre")
+        )
+        horas_por_trabajador = {}
+        registros = RegistroCapacitacionSUT.objects.filter(
+            trabajador__gestion=gestion
+        ).select_related("tema")
+        for registro in registros:
+            horas_por_trabajador.setdefault(registro.trabajador_id, {})[
+                registro.tema.numero
+            ] = str(registro.horas)
+
+        areas = sorted({t.area for t in trabajadores_guardados if t.area})
+        datos_guardados = {
+            "trabajadores": [
+                {
+                    "cedula": trabajador.cedula,
+                    "nombre": trabajador.nombre,
+                    "area": trabajador.area,
+                    "horas": [
+                        horas_por_trabajador.get(trabajador.pk, {}).get(numero, "0")
+                        for numero in range(1, TEMAS + 1)
+                    ],
+                }
+                for trabajador in trabajadores_guardados
+            ],
+            "temas": [tema.nombre for tema in temas_guardados],
+            "empresa": gestion.empresa,
+            "telefono": gestion.telefono,
+            "email": gestion.email,
+            "profesional": gestion.profesional or PROFESIONAL_INICIAL,
+            "responsable_uath": gestion.responsable_uath,
+            "areas_text": "\n".join(areas),
+            "fecha_inicio": gestion.fecha_inicio.isoformat() if gestion.fecha_inicio else "",
+            "fecha_fin": gestion.fecha_fin.isoformat() if gestion.fecha_fin else "",
+        }
+        token = uuid.uuid4().hex
+        cache.set(f"certificados_sut:{token}", datos_guardados, CACHE_TTL)
+        request.session[SESSION_KEY] = token
+
     datos = _obtener_datos(request) or {}
     return render(request, "certificados_sut/index.html", {
         "datos": datos,

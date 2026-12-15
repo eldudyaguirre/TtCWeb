@@ -75,12 +75,20 @@ def leer_nomina(nombre_archivo, contenido):
             "cedula": cedula,
             "nombre": nombre.upper(),
             "horas": ["10", "10", "10", "10", "2"],
+            "periodos": [],
         })
         if len(nombre) > len(trabajador["nombre"]):
             trabajador["nombre"] = nombre.upper()
         if idx_periodo is not None and idx_periodo < len(fila) and fila[idx_periodo]:
-            periodos.add(str(fila[idx_periodo]).strip())
+            periodo = str(fila[idx_periodo]).strip()
+            if periodo and periodo.lower() != "none":
+                periodos.add(periodo)
+                if periodo not in trabajador["periodos"]:
+                    trabajador["periodos"].append(periodo)
 
     if not trabajadores:
         raise ValueError("El Excel no contiene trabajadores identificables.")
-    return sorted(trabajadores.values(), key=lambda x: x["nombre"]), sorted(periodos)
+    resultado = sorted(trabajadores.values(), key=lambda x: x["nombre"])
+    for trabajador in resultado:
+        trabajador["periodos"].sort()
+    return resultado, sorted(periodos)

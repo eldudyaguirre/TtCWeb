@@ -45,6 +45,7 @@ ALLOWED_HOSTS = [
 
 INSTALLED_APPS = [
     'store.apps.StoreConfig',
+    'certificados_sut.apps.CertificadosSutConfig',
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',

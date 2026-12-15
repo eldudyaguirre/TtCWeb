@@ -54,4 +54,16 @@ class CertificadosSutExcelTests(SimpleTestCase):
             {"0100000001", "0100000002"},
         )
         self.assertEqual(periodos, ["2026-01", "2026-02"])
+        self.assertEqual(trabajadores[0]["periodos"], ["2026-01", "2026-02"])
         self.assertEqual(trabajadores[0]["horas"], ["10", "10", "10", "10", "2"])
+
+
+
+class PeriodoSutTests(SimpleTestCase):
+    def test_extrae_anio_de_periodos_iess(self):
+        from .gestion_views import anio_desde_periodo
+
+        self.assertEqual(anio_desde_periodo("2026-01"), 2026)
+        self.assertEqual(anio_desde_periodo("01/2026"), 2026)
+        self.assertEqual(anio_desde_periodo("Periodo enero 2025"), 2025)
+        self.assertIsNone(anio_desde_periodo("periodo sin año"))
