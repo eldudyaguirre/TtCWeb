@@ -76,7 +76,7 @@
     <h2>Configuración tributaria</h2>
     <div class="admin-form-grid">
         <label>Día de declaración (calculado automáticamente)
-            <input type="text" id="diadeclaracion" name="diadeclaracion" readonly value="{{ datos.diadeclaracion|default:'' }}" placeholder="Se calculará al validar el RUC">
+            <input type="text" id="diadeclaracion" name="diadeclaracion" readonly value="{{ datos.diadeclaracion|default:'' }}" placeholder="Se calculará al validar la cédula o RUC">
         </label>
         <label>Periodicidad *
             <select name="semensual" required>
@@ -139,6 +139,7 @@
     const tipoContribuyente = form.querySelector('[name="tipo_contribuyente"]');
     const representanteLegalField = document.getElementById('representante-legal-field');
     const representanteLegal = form.querySelector('[name="rep_legal"]');
+    const opcionPersonaJuridica = tipoContribuyente.querySelector('option[value="PERSONA JURIDICA"]');
 
     function actualizarRepresentanteLegal() {
         const esPersonaJuridica = tipoContribuyente.value === 'PERSONA JURIDICA';
@@ -228,8 +229,15 @@
             ) {
                 tipoContribuyente.value = 'PERSONA JURIDICA';
             }
+            const esCedula = identificacion.length === 10;
+            if (esCedula) {
+                tipoContribuyente.value = 'PERSONA NATURAL';
+                opcionPersonaJuridica.disabled = true;
+            } else {
+                opcionPersonaJuridica.disabled = false;
+            }
             actualizarRepresentanteLegal();
-            // El día de declaración se determina con el noveno dígito de la identificación.
+            // El día de declaración se determina con el noveno dígito de la cédula o del RUC.
             const diasPorDigito = {'1': 10, '2': 12, '3': 14, '4': 16, '5': 18, '6': 20, '7': 22, '8': 24, '9': 26, '0': 28};
             diaDeclaracion.value = String(diasPorDigito[identificacion[8]] || '');
             datos.hidden = false;
@@ -237,12 +245,14 @@
             input.readOnly = true;
             boton.textContent = 'Identificación validada';
             boton.disabled = true;
-            if (resultado.catastro_error) {
+            if (esCedula) {
+                mostrarEstado('Cédula validada. Completa o revisa los datos de la persona natural.', false);
+            } else if (resultado.catastro_error) {
                 mostrarEstado(resultado.catastro_error, true);
             } else if (resultado.encontrado_catastro) {
                 mostrarEstado('RUC encontrado en CatastroNacional. Datos cargados; puedes revisarlos y modificarlos.', false);
             } else {
-                mostrarEstado('Identificación disponible. No consta en CatastroNacional; completa los datos manualmente.', false);
+                mostrarEstado('RUC disponible. No consta en CatastroNacional; completa los datos manualmente.', false);
             }
             nombre.focus();
         } catch (error) {
@@ -265,6 +275,7 @@
         identificacionValidada = false;
         datos.hidden = true;
         nombre.required = false;
+        opcionPersonaJuridica.disabled = false;
         mostrarEstado('', false);
     });
 
