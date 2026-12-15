@@ -216,10 +216,6 @@ def guardar_registros(request):
     _proteger(request)
     gestion = get_object_or_404(GestionSUT, pk=request.POST.get("gestion_id"))
     ids = request.POST.getlist("trabajador_ids")
-    if not ids:
-        messages.error(request, "No se recibieron trabajadores para guardar.")
-        return _volver(gestion.pk)
-
     trabajadores = list(
         gestion.trabajadores.filter(pk__in=ids, asegurado_en_anio=True)
     )
@@ -232,7 +228,31 @@ def guardar_registros(request):
     }
 
     try:
+        anio = int(request.POST.get("anio", ""))
+        if not 2000 <= anio <= 2100:
+            raise ValueError("Selecciona un año entre 2000 y 2100.")
+        empresa = request.POST.get("empresa", "").strip()
+        if not empresa:
+            raise ValueError("Ingresa el nombre de la empresa.")
+        fecha_inicio = _leer_fecha(request.POST.get("fecha_inicio", ""))
+        fecha_fin = _leer_fecha(request.POST.get("fecha_fin", ""))
+        if fecha_inicio and fecha_fin and fecha_fin < fecha_inicio:
+            raise ValueError("La fecha final no puede ser anterior a la inicial.")
+
         with transaction.atomic():
+            gestion.anio = anio
+            gestion.empresa = empresa
+            gestion.ruc = re.sub("[^0-9]", "", request.POST.get("ruc", ""))[:13]
+            gestion.telefono = request.POST.get("telefono", "").strip()
+            gestion.email = request.POST.get("email", "").strip()
+            gestion.profesional = (
+                request.POST.get("profesional", "").strip() or PROFESIONAL_INICIAL
+            )
+            gestion.responsable_uath = request.POST.get("responsable_uath", "").strip()
+            gestion.fecha_inicio = fecha_inicio
+            gestion.fecha_fin = fecha_fin
+            gestion.save()
+
             for tema in temas:
                 nombre = request.POST.get(f"tema_{tema.numero}", tema.nombre).strip()
                 if not nombre:
@@ -272,7 +292,8 @@ def guardar_registros(request):
 
         messages.success(
             request,
-            f"Se guardaron los registros de {len(trabajadores)} trabajadores."
+            f"Se guardaron los datos de la gestión y las capacitaciones de "
+            f"{len(trabajadores)} trabajadores."
         )
     except ValueError as exc:
         messages.error(request, str(exc))
