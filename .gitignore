@@ -10,3 +10,6 @@ __pycache__/
 
 media/
 static/videos/
+
+# Logs del servidor
+logs/
