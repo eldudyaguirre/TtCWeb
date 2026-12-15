@@ -2,98 +2,197 @@
 {% block title %}Capacitaciones SUT | TotalCounts{% endblock %}
 {% block extra_head %}
 <style>
-.sut-wrap{max-width:1600px;margin:auto}.sut-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:22px}.sut-heading h1{font-size:25px;font-weight:750;color:#173b63;margin:0}.sut-subtitle{color:#718096;margin:6px 0 0}.sut-card{background:#fff;border:1px solid #e5eaf0;border-radius:15px;padding:20px;margin-bottom:18px;box-shadow:0 5px 20px rgba(25,48,75,.04)}.sut-card h2{font-size:16px;color:#173b63;font-weight:750;margin:0 0 16px}.sut-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}.sut-field label{display:block;font-size:12px;font-weight:700;color:#526174;margin-bottom:6px}.sut-field input{width:100%;border:1px solid #d8e0e9;border-radius:8px;padding:9px 11px;font-size:13px;min-height:40px}.sut-btn{display:inline-block;border:0;border-radius:8px;background:#087f8b;color:#fff!important;padding:10px 15px;font-weight:700;font-size:13px;cursor:pointer;text-decoration:none}.sut-btn.secondary{background:#e9eef4;color:#34465a!important}.sut-upload{display:flex;align-items:end;gap:12px;flex-wrap:wrap}.sut-upload .sut-field{min-width:260px}.sut-muted{font-size:12px;color:#788697}.sut-table-wrap{overflow:auto}.sut-table{width:100%;border-collapse:collapse;min-width:1150px}.sut-table th{background:#f3f6f9;color:#526174;font-size:11px;text-transform:uppercase;padding:10px 8px;text-align:left;position:sticky;top:0}.sut-table td{padding:8px;border-bottom:1px solid #edf0f3;font-size:12px;vertical-align:middle}.sut-table input{width:74px;padding:7px;border:1px solid #d8e0e9;border-radius:6px}.sut-table input.area{width:145px}.sut-alert{border-radius:8px;padding:11px 14px;margin-bottom:14px;background:#f4f7fb;color:#34465a}.sut-gestiones{display:flex;gap:8px;flex-wrap:wrap}.sut-gestiones a{border:1px solid #dce4ec;border-radius:8px;padding:8px 11px;color:#31516f;text-decoration:none;font-size:12px}.sut-gestiones a.active{background:#e8f5f6;border-color:#1596a3;color:#087f8b;font-weight:700}.sut-toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.sut-pager{display:flex;gap:10px;align-items:center;margin-top:14px;font-size:12px}.sut-pager a{color:#087f8b}.sut-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}@media(max-width:850px){.sut-grid{grid-template-columns:1fr 1fr}.sut-heading{flex-direction:column}}@media(max-width:560px){.sut-grid{grid-template-columns:1fr}}
+.sut-wrap{max-width:1500px;margin:auto}
+.sut-heading{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:22px;flex-wrap:wrap}
+.sut-heading h1{font-size:25px;font-weight:750;color:#173b63;margin:0}
+.sut-subtitle{color:#718096;margin:6px 0 0}
+.sut-card{background:#fff;border:1px solid #e5eaf0;border-radius:15px;padding:22px;margin-bottom:18px;box-shadow:0 5px 20px rgba(25,48,75,.04)}
+.sut-card h2{font-size:16px;color:#173b63;font-weight:750;margin:0 0 18px}
+.sut-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}
+.sut-field label{display:block;font-size:12px;font-weight:700;color:#526174;margin-bottom:6px}
+.sut-field input,.sut-field textarea,.sut-field select{width:100%;border:1px solid #d8e0e9;border-radius:8px;padding:10px 12px;font-size:13px;min-height:42px}
+.sut-field input:focus,.sut-field textarea:focus,.sut-field select:focus{outline:2px solid #d5edf0;border-color:#1596a3}
+.sut-btn{display:inline-block;border:0;border-radius:8px;background:#087f8b;color:#fff!important;padding:11px 17px;font-weight:700;font-size:13px;cursor:pointer;text-decoration:none}
+.sut-btn:hover{background:#066b75}
+.sut-btn.secondary{background:#e9eef4;color:#34465a!important}
+.sut-btn.danger{background:#fff0f0;color:#a83232!important}
+.sut-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.sut-upload{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.sut-upload input{font-size:13px}
+.sut-selector select{min-width:260px;border:1px solid #d8e0e9;border-radius:8px;padding:10px 12px;background:#fff;font-size:13px}
+.sut-table-wrap{overflow:auto}
+.sut-table{width:100%;border-collapse:collapse;min-width:900px}
+.sut-table th{background:#f3f6f9;color:#526174;font-size:11px;text-transform:uppercase;letter-spacing:.03em;padding:11px 9px;text-align:left;vertical-align:top}
+.sut-table td{padding:9px;border-bottom:1px solid #edf0f3;font-size:12px;vertical-align:middle}
+.sut-table input,.sut-table select{width:100%;min-width:74px;padding:7px;border:1px solid #d8e0e9;border-radius:6px;font-size:12px}
+.sut-table input.area{min-width:145px}
+.sut-muted{font-size:12px;color:#788697}
+.sut-alert{background:#fff5e8;color:#8a5414;border:1px solid #f1d6aa;border-radius:8px;padding:11px 14px;margin-bottom:15px}
+.sut-periods{font-size:12px;color:#617187;margin-top:10px}
+.sut-help{font-size:12px;color:#788697;margin:8px 0 0}
+@media(max-width:800px){.sut-grid{grid-template-columns:1fr}.sut-heading{align-items:flex-start;flex-direction:column}.sut-card{padding:16px}.sut-selector select{min-width:220px;max-width:100%}}
 </style>
 {% endblock %}
 {% block content %}
 <div class="sut-wrap">
   <div class="sut-heading">
-    <div><h1>Capacitaciones SUT</h1><p class="sut-subtitle">Registro anual de trabajadores asegurados y de las cinco temáticas. Los datos se conservan en la base de datos.</p></div>
+    <div>
+      <h1>Capacitaciones SUT</h1>
+      <p class="sut-subtitle">Carga la nómina, registra las cinco temáticas y conserva la información por año y empresa.</p>
+    </div>
     <div class="sut-actions">
+      {% if gestiones %}
+      <form class="sut-selector" method="get">
+        <select name="gestion" aria-label="Seleccionar gestión" onchange="this.form.submit()">
+          {% for item in gestiones %}
+          <option value="{{ item.id }}" {% if seleccionada and seleccionada.id == item.id %}selected{% endif %}>{{ item.anio }} · {{ item.empresa }}</option>
+          {% endfor %}
+        </select>
+      </form>
+      {% endif %}
       <a class="sut-btn secondary" href="?nuevo=1">Nueva gestión</a>
-      {% if seleccionada %}<a class="sut-btn secondary" href="{% url 'certificados_sut:documentos' %}?gestion_id={{ seleccionada.id }}">Generar certificados y formatos</a>{% endif %}
+      {% if seleccionada %}
+      <a class="sut-btn secondary" href="{% url 'certificados_sut:documentos' %}?gestion_id={{ seleccionada.id }}">Generar documentos</a>
+      {% endif %}
     </div>
   </div>
-  {% if messages %}{% for message in messages %}<div class="sut-alert">{{ message }}</div>{% endfor %}{% endif %}
 
+  {% if not seleccionada %}
   <section class="sut-card">
-    <h2>1. Crear o actualizar una gestión anual</h2>
+    <h2>Nueva gestión anual</h2>
     <form method="post" action="{% url 'certificados_sut:guardar_gestion' %}">
       {% csrf_token %}
-      {% if seleccionada %}<input type="hidden" name="gestion_id" value="{{ seleccionada.id }}">{% endif %}
       <div class="sut-grid">
-        <div class="sut-field"><label>Año de gestión</label><input type="number" name="anio" min="2000" max="2100" value="{{ seleccionada.anio|default:anio_actual }}" required></div>
-        <div class="sut-field"><label>Empresa</label><input name="empresa" value="{{ seleccionada.empresa|default:'' }}" maxlength="200" required></div>
-        <div class="sut-field"><label>RUC (opcional)</label><input name="ruc" value="{{ seleccionada.ruc|default:'' }}" maxlength="13"></div>
-        <div class="sut-field"><label>Teléfono</label><input name="telefono" value="{{ seleccionada.telefono|default:'' }}"></div>
-        <div class="sut-field"><label>Correo</label><input type="email" name="email" value="{{ seleccionada.email|default:'' }}"></div>
-        <div class="sut-field"><label>Profesional encargado</label><input name="profesional" value="{{ seleccionada.profesional|default:'Psi.Cli Hester Palacio Segovia' }}"></div>
-        <div class="sut-field"><label>Responsable UATH</label><input name="responsable_uath" value="{{ seleccionada.responsable_uath|default:'' }}"></div>
-        <div class="sut-field"><label>Fecha de inicio</label><input type="date" name="fecha_inicio" value="{{ seleccionada.fecha_inicio|date:'Y-m-d' }}"></div>
-        <div class="sut-field"><label>Fecha de fin</label><input type="date" name="fecha_fin" value="{{ seleccionada.fecha_fin|date:'Y-m-d' }}"></div>
+        <div class="sut-field"><label>Año de gestión</label><input type="number" name="anio" min="2000" max="2100" value="{{ anio_actual }}" required></div>
+        <div class="sut-field"><label>Empresa</label><input name="empresa" maxlength="200" required></div>
+        <div class="sut-field"><label>RUC</label><input name="ruc" maxlength="13"></div>
+        <div class="sut-field"><label>Teléfono de contacto</label><input name="telefono"></div>
+        <div class="sut-field"><label>Correo</label><input type="email" name="email"></div>
+        <div class="sut-field"><label>Profesional encargado</label><input name="profesional" value="Psi.Cli Hester Palacio Segovia"></div>
+        <div class="sut-field"><label>Responsable UATH</label><input name="responsable_uath"></div>
+        <div class="sut-field"><label>Fecha de inicio de capacitación</label><input type="date" name="fecha_inicio"></div>
+        <div class="sut-field"><label>Fecha de fin de capacitación</label><input type="date" name="fecha_fin"></div>
       </div>
-      <p style="margin:14px 0 0"><button class="sut-btn" type="submit">Guardar gestión</button></p>
+      <p style="margin:15px 0 0"><button class="sut-btn" type="submit">Crear gestión</button></p>
     </form>
   </section>
-
+  {% else %}
   <section class="sut-card">
-    <div class="sut-toolbar"><h2>2. Seleccionar gestión / año</h2><span class="sut-muted">{{ gestiones|length }} gestión(es) registradas</span></div>
-    <div class="sut-gestiones">
-      {% for item in gestiones %}
-        <a href="?gestion={{ item.id }}" class="{% if seleccionada and seleccionada.id == item.id %}active{% endif %}">{{ item.anio }} · {{ item.empresa }}</a>
-      {% empty %}<span class="sut-muted">Todavía no hay gestiones registradas.</span>{% endfor %}
-    </div>
+    <h2>1. Importar nómina del IESS — {{ seleccionada.anio }}</h2>
+    {% if seleccionada.archivo_nomina %}
+    <div class="sut-periods">{{ trabajadores_count }} trabajadores cargados · Último Excel: {{ seleccionada.archivo_nomina }}{% if seleccionada.importado_en %} · {{ seleccionada.importado_en|date:"d/m/Y H:i" }}{% endif %}</div>
+    {% else %}
+    <p class="sut-muted">Selecciona el archivo Excel de trabajadores asegurados para esta gestión.</p>
+    {% endif %}
+    <form class="sut-upload" method="post" enctype="multipart/form-data" action="{% url 'certificados_sut:importar_nomina' %}">
+      {% csrf_token %}
+      <input type="hidden" name="gestion_id" value="{{ seleccionada.id }}">
+      <input type="file" name="archivo_iess" accept=".xls,.xlsx" required>
+      <button class="sut-btn" type="submit">Cargar Excel</button>
+    </form>
+    <p class="sut-help">Si el archivo contiene varios años, se mostrarán únicamente los trabajadores con períodos del año {{ seleccionada.anio }}. Al volver a importar se conservan las horas ya registradas.</p>
   </section>
 
-  {% if seleccionada %}
+  <form method="post" action="{% url 'certificados_sut:guardar_gestion' %}">
+    {% csrf_token %}
+    <input type="hidden" name="gestion_id" value="{{ seleccionada.id }}">
     <section class="sut-card">
-      <h2>3. Nómina de trabajadores asegurados — {{ seleccionada.anio }}</h2>
-      <p class="sut-muted">{% if seleccionada.archivo_nomina %}Último Excel: {{ seleccionada.archivo_nomina }}{% if seleccionada.importado_en %} · Cargado: {{ seleccionada.importado_en|date:"d/m/Y H:i" }}{% endif %}{% else %}No se ha cargado una nómina para esta gestión.{% endif %}</p>
-      <form class="sut-upload" method="post" enctype="multipart/form-data" action="{% url 'certificados_sut:importar_nomina' %}">
-        {% csrf_token %}<input type="hidden" name="gestion_id" value="{{ seleccionada.id }}">
-        <div class="sut-field"><label>Archivo IESS (.xls o .xlsx)</label><input type="file" name="archivo_iess" accept=".xls,.xlsx" required></div>
-        <button class="sut-btn" type="submit">Importar trabajadores del año</button>
-      </form>
-      <p class="sut-muted">La importación actualiza la nómina anual sin borrar horas ya registradas. Si el Excel contiene periodos de varios años, solo se cargan trabajadores con periodos del año seleccionado.</p>
+      <h2>2. Datos de la empresa y responsables</h2>
+      <div class="sut-grid">
+        <div class="sut-field"><label>Año de gestión</label><input type="number" name="anio" min="2000" max="2100" value="{{ seleccionada.anio }}" required></div>
+        <div class="sut-field"><label>Nombre de la empresa</label><input name="empresa" value="{{ seleccionada.empresa }}" maxlength="200" required></div>
+        <div class="sut-field"><label>RUC</label><input name="ruc" value="{{ seleccionada.ruc }}" maxlength="13"></div>
+        <div class="sut-field"><label>Teléfono de contacto</label><input name="telefono" value="{{ seleccionada.telefono }}"></div>
+        <div class="sut-field"><label>Email</label><input type="email" name="email" value="{{ seleccionada.email }}"></div>
+        <div class="sut-field"><label>Profesional encargado</label><input name="profesional" value="{{ seleccionada.profesional }}"></div>
+        <div class="sut-field"><label>Nombre del Responsable UATH</label><input name="responsable_uath" value="{{ seleccionada.responsable_uath }}"></div>
+        <div class="sut-field"><label>Fecha de inicio de capacitación</label><input type="date" name="fecha_inicio" value="{{ seleccionada.fecha_inicio|date:'Y-m-d' }}"></div>
+        <div class="sut-field"><label>Fecha de fin de capacitación</label><input type="date" name="fecha_fin" value="{{ seleccionada.fecha_fin|date:'Y-m-d' }}"></div>
+      </div>
+      <p style="margin:15px 0 0"><button class="sut-btn" type="submit">Guardar datos de la empresa</button></p>
+    </section>
+  </form>
+
+  <form method="post" action="{% url 'certificados_sut:guardar_registros' %}">
+    {% csrf_token %}
+    <input type="hidden" name="gestion_id" value="{{ seleccionada.id }}">
+    <section class="sut-card">
+      <h2>3. Temáticas de capacitación</h2>
+      <div class="sut-grid">
+        {% for tema in temas %}
+        <div class="sut-field">
+          <label>Tema {{ tema.numero }}</label>
+          <input name="tema_{{ tema.numero }}" value="{{ tema.nombre }}" maxlength="255" required>
+        </div>
+        {% endfor %}
+      </div>
     </section>
 
     <section class="sut-card">
-      <div class="sut-toolbar"><h2>4. Registro de las cinco temáticas</h2><span class="sut-muted">{{ page_obj.paginator.count|default:0 }} trabajador(es) asegurados</span></div>
-      <form method="get" style="margin-bottom:14px;display:flex;gap:8px;max-width:460px">
-        <input type="hidden" name="gestion" value="{{ seleccionada.id }}">
-        <input name="q" value="{{ busqueda }}" placeholder="Buscar por cédula o nombre" style="flex:1;min-width:0;border:1px solid #d8e0e9;border-radius:8px;padding:9px 11px">
-        <button class="sut-btn secondary" type="submit">Buscar</button>
-      </form>
+      <h2>4. Horas acreditadas por trabajador</h2>
+      <p class="sut-muted">Ingresa las horas respaldadas para cada trabajador y temática. El sistema conserva los datos al cambiar de año o volver a importar el Excel.</p>
       {% if filas %}
-        <form method="post" action="{% url 'certificados_sut:guardar_registros' %}">
-          {% csrf_token %}<input type="hidden" name="gestion_id" value="{{ seleccionada.id }}">
-          <div class="sut-table-wrap">
-            <table class="sut-table">
-              <thead><tr><th>#</th><th>Cédula</th><th>Trabajador</th><th>Área</th><th>Periodos IESS</th>{% for tema in temas %}<th>Tema {{ tema.numero }}<br><span style="font-weight:400;text-transform:none">{{ tema.nombre }}</span></th>{% endfor %}</tr></thead>
-              <tbody>
-                {% for fila in filas %}
-                  <tr>
-                    <td>{{ forloop.counter }}<input type="hidden" name="trabajador_ids" value="{{ fila.trabajador.id }}"></td>
-                    <td>{{ fila.trabajador.cedula }}</td><td>{{ fila.trabajador.nombre }}</td>
-                    <td><input class="area" name="area_{{ fila.trabajador.id }}" value="{{ fila.trabajador.area }}" aria-label="Área de {{ fila.trabajador.nombre }}"></td>
-                    <td>{{ fila.trabajador.periodos|join:", " }}</td>
-                    {% for valor in fila.valores %}<td><input type="number" min="0" max="999" step="0.25" name="horas_{{ fila.trabajador.id }}_{{ valor.tema.id }}" value="{{ valor.horas }}" aria-label="Horas tema {{ valor.tema.numero }} para {{ fila.trabajador.nombre }}"></td>{% endfor %}
-                  </tr>
-                {% endfor %}
-              </tbody>
-            </table>
-          </div>
-          <div class="sut-actions" style="margin-top:14px"><button class="sut-btn" type="submit">Guardar registros de esta página</button><span class="sut-muted">Usa 0 cuando el trabajador no recibió esa capacitación.</span></div>
-        </form>
-        {% if page_obj.paginator.num_pages > 1 %}
-          <div class="sut-pager">
-            {% if page_obj.has_previous %}<a href="?gestion={{ seleccionada.id }}&q={{ busqueda|urlencode }}&page={{ page_obj.previous_page_number }}">Anterior</a>{% endif %}
-            <span>Página {{ page_obj.number }} de {{ page_obj.paginator.num_pages }}</span>
-            {% if page_obj.has_next %}<a href="?gestion={{ seleccionada.id }}&q={{ busqueda|urlencode }}&page={{ page_obj.next_page_number }}">Siguiente</a>{% endif %}
-          </div>
-        {% endif %}
-      {% else %}<p class="sut-muted">No hay trabajadores para mostrar. Importa el Excel correspondiente a esta gestión.</p>{% endif %}
+      <div class="sut-field" style="margin-bottom:15px">
+        <label>Lista de áreas de trabajo (escribe una por línea)</label>
+        <textarea id="sut-areas" name="areas_text" rows="3" placeholder="Administración&#10;Producción&#10;Ventas">{{ areas_text }}</textarea>
+        <p class="sut-help">Escribe las áreas disponibles y luego selecciona el área correspondiente para cada trabajador.</p>
+      </div>
+      <div class="sut-periods">{{ trabajadores_count }} trabajadores importados para la gestión {{ seleccionada.anio }}</div>
+      <div class="sut-table-wrap">
+        <table class="sut-table">
+          <thead>
+            <tr><th>#</th><th>Cédula</th><th>Trabajador</th><th>Área de trabajo</th>
+              {% for tema in temas %}<th>Horas tema {{ tema.numero }}</th>{% endfor %}
+            </tr>
+          </thead>
+          <tbody>
+          {% for fila in filas %}
+            <tr>
+              <td>{{ forloop.counter }}<input type="hidden" name="trabajador_ids" value="{{ fila.trabajador.id }}"></td>
+              <td>{{ fila.trabajador.cedula }}</td>
+              <td>{{ fila.trabajador.nombre }}</td>
+              <td><select name="area_{{ fila.trabajador.id }}" class="sut-area-select" data-current="{{ fila.trabajador.area|default:'' }}" required><option value="">Seleccionar área...</option></select></td>
+              {% for valor in fila.valores %}
+              <td><input type="number" min="0" max="999" step="0.25" name="horas_{{ fila.trabajador.id }}_{{ valor.tema.id }}" value="{{ valor.horas }}" aria-label="Horas tema {{ valor.tema.numero }} para {{ fila.trabajador.nombre }}"></td>
+              {% endfor %}
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div class="sut-actions" style="margin-top:15px">
+        <button class="sut-btn" type="submit">Guardar capacitaciones</button>
+        <a class="sut-btn secondary" href="{% url 'certificados_sut:documentos' %}?gestion_id={{ seleccionada.id }}">Generar certificados, planificaciones y asistencias</a>
+      </div>
+      {% else %}
+      <p class="sut-muted">Todavía no hay trabajadores en esta gestión. Carga el Excel del IESS para desplegar la nómina aquí.</p>
+      {% endif %}
     </section>
+  </form>
+
+  <script>
+  (function(){
+    const lista = document.getElementById("sut-areas");
+    if (!lista) return;
+    function actualizarAreas(){
+      const opciones = lista.value.split(/[\n,;]+/).map(x => x.trim()).filter(Boolean);
+      document.querySelectorAll(".sut-area-select").forEach(select => {
+        const actual = select.dataset.current || select.value;
+        select.innerHTML = '<option value="">Seleccionar área...</option>';
+        opciones.forEach(area => {
+          const option = document.createElement("option");
+          option.value = area;
+          option.textContent = area;
+          if (area === actual) option.selected = true;
+          select.appendChild(option);
+        });
+        select.dataset.current = select.value;
+      });
+    }
+    lista.addEventListener("input", actualizarAreas);
+    actualizarAreas();
+  })();
+  </script>
   {% endif %}
 </div>
 {% endblock %}
