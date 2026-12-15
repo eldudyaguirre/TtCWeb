@@ -13,7 +13,7 @@ from django.views.decorators.http import require_POST
 
 from .excel import leer_nomina
 from .models import GestionSUT, RegistroCapacitacionSUT, TemaSUT, TrabajadorSUT
-from .views import PROFESIONAL_INICIAL, TEMAS_INICIALES, _proteger
+from .views import HORAS_INICIALES, PROFESIONAL_INICIAL, TEMAS_INICIALES, _proteger
 
 
 def anio_desde_periodo(valor):
@@ -188,7 +188,13 @@ def importar_nomina(request):
                     },
                 )
                 for tema in temas:
-                    RegistroCapacitacionSUT.objects.get_or_create(trabajador=trabajador, tema=tema)
+                    RegistroCapacitacionSUT.objects.get_or_create(
+                        trabajador=trabajador,
+                        tema=tema,
+                        defaults={
+                            "horas": Decimal(HORAS_INICIALES[tema.numero - 1])
+                        },
+                    )
             gestion.archivo_nomina = archivo.name[:255]
             gestion.importado_en = timezone.now()
             gestion.save(update_fields=["archivo_nomina", "importado_en", "actualizado_en"])
