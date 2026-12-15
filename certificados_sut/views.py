@@ -9,6 +9,8 @@ from decimal import Decimal, InvalidOperation
 from django.core.cache import cache
 from django.http import Http404, HttpResponse
 from django.shortcuts import redirect, render
+from django.urls import reverse
+from urllib.parse import urlencode
 from django.views.decorators.http import require_POST
 from django.conf import settings
 from django.contrib.staticfiles import finders
@@ -50,6 +52,10 @@ def _proteger(request):
 def _obtener_datos(request):
     token = request.session.get(SESSION_KEY)
     return cache.get(f"certificados_sut:{token}") if token else None
+
+def _redirigir_error_documentos(mensaje):
+    query = urlencode({"error": str(mensaje)})
+    return redirect(f"{reverse('certificados_sut:documentos')}?{query}")
 
 
 def inicio(request):
@@ -129,11 +135,11 @@ def cargar_excel(request):
     _proteger(request)
     archivo = request.FILES.get("archivo_iess")
     if not archivo:
-        return redirect("/totalcounts/certificados-sut/?error=Selecciona+un+archivo+Excel")
+        return _redirigir_error_documentos("Selecciona un archivo Excel")
     try:
         trabajadores, periodos = leer_nomina(archivo.name, archivo.read())
     except ValueError as exc:
-        return redirect(f"/totalcounts/certificados-sut/?error={str(exc)}")
+        return _redirigir_error_documentos(exc)
 
     token = uuid.uuid4().hex
     datos = {
@@ -151,7 +157,7 @@ def cargar_excel(request):
     }
     cache.set(f"certificados_sut:{token}", datos, CACHE_TTL)
     request.session[SESSION_KEY] = token
-    return redirect("certificados_sut:inicio")
+    return redirect("certificados_sut:documentos")
 
 
 def _guardar_formulario(request, datos):
@@ -574,18 +580,18 @@ def generar_zip(request):
     _proteger(request)
     datos = _obtener_datos(request)
     if not datos or not datos.get("trabajadores"):
-        return redirect("/totalcounts/certificados-sut/?error=Primero+carga+la+nómina")
+        return _redirigir_error_documentos("Primero carga la nómina")
     try:
         _guardar_formulario(request, datos)
     except ValueError as exc:
-        return redirect(f"/totalcounts/certificados-sut/?error={str(exc)}")
+        return _redirigir_error_documentos(exc)
 
     if not datos["empresa"] or not datos["responsable_uath"]:
-        return redirect("/totalcounts/certificados-sut/?error=Completa+la+empresa+y+el+responsable+UATH")
+        return _redirigir_error_documentos("Completa la empresa y el responsable UATH")
     if any(not t.get("area") for t in datos["trabajadores"]):
-        return redirect("/totalcounts/certificados-sut/?error=Asigna+un+área+de+trabajo+a+cada+trabajador")
+        return _redirigir_error_documentos("Asigna un área de trabajo a cada trabajador")
     if not any(datos["temas"]):
-        return redirect("/totalcounts/certificados-sut/?error=Ingresa+al+menos+una+temática")
+        return _redirigir_error_documentos("Ingresa al menos una temática")
 
     token = request.session.get(SESSION_KEY)
     cache.set(f"certificados_sut:{token}", datos, CACHE_TTL)
@@ -614,7 +620,7 @@ def generar_zip(request):
             total_formatos += 2
 
     if not total_certificados and not total_formatos:
-        return redirect("/totalcounts/certificados-sut/?error=No+hay+temáticas+para+generar+documentos")
+        return _redirigir_error_documentos("No hay temáticas para generar documentos")
     respuesta = HttpResponse(salida.getvalue(), content_type="application/zip")
     respuesta["Content-Disposition"] = 'attachment; filename="certificados_sut.zip"'
     respuesta["X-Certificados-Generados"] = str(total_certificados)
@@ -627,4 +633,4 @@ def limpiar(request):
     token = request.session.pop(SESSION_KEY, None)
     if token:
         cache.delete(f"certificados_sut:{token}")
-    return redirect("certificados_sut:inicio")
+    return redirect("certificados_sut:documentos")

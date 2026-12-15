@@ -52,12 +52,7 @@ def inicio(request):
     _proteger(request)
     gestiones = GestionSUT.objects.all()
     gestion_id = request.GET.get("gestion")
-    if request.GET.get("nuevo") == "1":
-        seleccionada = None
-    elif gestion_id:
-        seleccionada = get_object_or_404(GestionSUT, pk=gestion_id)
-    else:
-        seleccionada = gestiones.first()
+    seleccionada = get_object_or_404(GestionSUT, pk=gestion_id) if gestion_id else gestiones.first()
     filas = []
     page_obj = None
     temas = []
