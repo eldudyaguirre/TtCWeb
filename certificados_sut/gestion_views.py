@@ -89,7 +89,7 @@ def inicio(request):
         "temas": temas,
         "filas": filas,
         "trabajadores_count": len(filas),
-        "areas_text": "\\n".join(areas),
+        "areas_text": "\n".join(areas),
         "anio_actual": date.today().year,
     })
 
@@ -227,7 +227,7 @@ def guardar_registros(request):
     usuario = str(request.session.get("admin_username", "SA"))[:80]
     areas_validas = {
         area.strip()
-        for area in re.split(r"[\\n,;]+", request.POST.get("areas_text", ""))
+        for area in re.split(r"[\n,;]+", request.POST.get("areas_text", ""))
         if area.strip()
     }
 
