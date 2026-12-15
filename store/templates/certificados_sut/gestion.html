@@ -9,9 +9,11 @@
 <div class="sut-wrap">
   <div class="sut-heading">
     <div><h1>Capacitaciones SUT</h1><p class="sut-subtitle">Registro anual de trabajadores asegurados y de las cinco temáticas. Los datos se conservan en la base de datos.</p></div>
-    {% if seleccionada %}<a class="sut-btn secondary" href="{% url 'certificados_sut:documentos' %}?gestion_id={{ seleccionada.id }}">Generar certificados y formatos</a>{% endif %}
+    <div class="sut-actions">
+      <a class="sut-btn secondary" href="?nuevo=1">Nueva gestión</a>
+      {% if seleccionada %}<a class="sut-btn secondary" href="{% url 'certificados_sut:documentos' %}?gestion_id={{ seleccionada.id }}">Generar certificados y formatos</a>{% endif %}
+    </div>
   </div>
-  {% if messages %}{% for message in messages %}<div class="sut-alert">{{ message }}</div>{% endfor %}{% endif %}
 
   <section class="sut-card">
     <h2>1. Crear o actualizar una gestión anual</h2>
