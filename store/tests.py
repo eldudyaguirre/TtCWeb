@@ -88,7 +88,7 @@ class DecimoTerceroIessTests(SimpleTestCase):
         self.assertEqual(resultado["incluidos"], 1)
         self.assertEqual(
             resultado["excluidos"][0]["motivo"],
-            "Actividad GERENTE; excluido del décimo",
+            "Actividad GERENTE; excluido del décimo tercero",
         )
         self.assertEqual(resultado["filas"][0][0], "0100000005")
 
