@@ -20673,13 +20673,24 @@ def admin_cliente(request, ruc):
     servicios_por_facturar_total = Decimal('0.00')
     ruc_cliente = str(cliente.ruccedcli).strip()
     try:
-        alias_bdtotal = 'bdtotal_servicios'
-        if alias_bdtotal not in connections.databases:
-            config_bdtotal = settings.DATABASES['default'].copy()
-            config_bdtotal['NAME'] = 'BdTotal'
-            connections.databases[alias_bdtotal] = config_bdtotal
-        conexion_bdtotal = connections[alias_bdtotal]
-        conexion_bdtotal.ensure_connection()
+        # En producción, la conexión default ya apunta a BdTotal (DB_NAME=BdTotal).
+        # Reutilizarla evita abrir una segunda sesión PostgreSQL en cada panel de cliente.
+        conexion_default = connections['default']
+        nombre_bd_default = str(
+            conexion_default.settings_dict.get('NAME') or ''
+        ).strip().lower()
+
+        if nombre_bd_default == 'bdtotal':
+            conexion_bdtotal = conexion_default
+        else:
+            # Compatibilidad con instalaciones donde la base default sea distinta.
+            alias_bdtotal = 'bdtotal_servicios'
+            if alias_bdtotal not in connections.databases:
+                config_bdtotal = settings.DATABASES['default'].copy()
+                config_bdtotal['NAME'] = 'BdTotal'
+                connections.databases[alias_bdtotal] = config_bdtotal
+            conexion_bdtotal = connections[alias_bdtotal]
+            conexion_bdtotal.ensure_connection()
         with conexion_bdtotal.cursor() as cursor:
             cursor.execute(
                 """
