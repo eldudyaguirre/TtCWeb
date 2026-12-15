@@ -7,7 +7,7 @@ from psycopg2 import sql
 from django.conf import settings
 
 
-RUC_RE = re.compile(r"^\d{13}$")
+IDENTIFICACION_RE = re.compile(r"^(?:\d{10}|\d{13})$")
 SCHEMA_PATH = Path(settings.BASE_DIR) / "store" / "sql" / "totalcounts_schema.sql"
 LOCK_KEY = 728194063
 
@@ -72,15 +72,17 @@ def _initialize_table(cursor, table_name):
         )
 
 
-def ensure_client_database(ruc):
+def ensure_client_database(identificacion):
     """
-    Verifica la base por RUC. Si no existe, crea la base, instala el esquema
+    Verifica la base por cédula o RUC. Si no existe, crea la base, instala el esquema
     y añade las filas iniciales. Devuelve (nombre_bd, creada).
     Nunca modifica una base que ya existía.
     """
-    db_name = str(ruc or "").strip()
-    if not RUC_RE.fullmatch(db_name):
-        raise ValueError("El RUC del cliente debe contener exactamente 13 dígitos.")
+    db_name = str(identificacion or "").strip()
+    if not IDENTIFICACION_RE.fullmatch(db_name):
+        raise ValueError("La identificación debe ser una cédula de 10 dígitos o un RUC de 13 dígitos.")
+    if len(db_name) == 13 and not db_name.endswith("001"):
+        raise ValueError("El RUC debe tener 13 dígitos y terminar en 001.")
     if not SCHEMA_PATH.is_file():
         raise RuntimeError(f"No se encuentra el esquema base: {SCHEMA_PATH}")
 

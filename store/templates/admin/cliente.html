@@ -516,7 +516,8 @@
             <p class="admin-modal-note">La actualización con el SRI se habilitará cuando conectemos la API del servidor.</p>
         </form>
 
-        <div class="admin-modal-field admin-modal-field-full admin-ruc-field">
+        {% if cliente.ruccedcli|length == 13 %}
+<div class="admin-modal-field admin-modal-field-full admin-ruc-field">
             <label>RUC</label>
             <div class="admin-ruc-upload">
                 <form method="post" action="{% url 'admin_cliente_certificado_ruc' ruc=cliente.ruccedcli %}" enctype="multipart/form-data" class="admin-ruc-form">
@@ -542,6 +543,12 @@
                 {% endif %}
             </div>
         </div>
+{% else %}
+        <div class="admin-modal-field admin-modal-field-full admin-ruc-field">
+            <label>Identificación personal</label>
+            <p>Este cliente está registrado con cédula. Sus documentos y trámites compatibles con cédula, como Declaración Patrimonial y Herencias, se gestionan desde Documentación. No se solicitará un certificado de RUC.</p>
+        </div>
+{% endif %}
 
         {% if cliente.tipo_contribuyente == 'PERSONA JURIDICA' %}
         <div class="admin-modal-field admin-modal-field-full admin-ruc-field">

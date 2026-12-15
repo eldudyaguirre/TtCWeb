@@ -25,6 +25,7 @@
             </select>
         </form>
     </div>
+{% if cliente.ruccedcli|length == 13 %}
     <div class="declaraciones-sync">
         <p>Conta consultará las declaraciones de IVA presentadas en el SRI durante {{ anio }} y descargará solo los documentos que falten en el servidor. No enviará ni modificará declaraciones.</p>
         <button type="button"
@@ -37,6 +38,11 @@
         </button>
         <span class="admin-ruc-sri-status" id="declaracionesEstado" aria-live="polite"></span>
     </div>
+{% else %}
+    <div class="declaraciones-sync">
+        <p>El cliente está identificado con cédula. La consulta automatizada de IVA/Renta mediante Conta requiere un RUC. Los documentos ya archivados siguen disponibles y pueden consultarse o enviarse por correo.</p>
+    </div>
+{% endif %}
 
 </section>
 

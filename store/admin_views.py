@@ -984,15 +984,20 @@ def admin_cliente_nuevo(request):
             'diadeclaracion': request.POST.get('diadeclaracion', '').strip(),
         }
         errores = []
-        ruc = datos['ruccedcli']
-        if len(ruc) != 13 or not ruc.isdigit():
-            errores.append('Ingresa un RUC válido de 13 dígitos para crear la base individual de TotalCounts.')
-        elif not ruc.endswith('001'):
+        identificacion = datos['ruccedcli']
+        ruc = identificacion  # Se conserva el nombre local por compatibilidad con el INSERT histórico.
+        if not identificacion.isdigit() or len(identificacion) not in (10, 13):
+            errores.append('Ingresa una cédula de 10 dígitos o un RUC de 13 dígitos.')
+        elif len(identificacion) == 13 and not identificacion.endswith('001'):
             errores.append('El RUC debe tener 13 dígitos y terminar en 001.')
         else:
-            # Calcular siempre en el servidor usando el noveno dígito del RUC.
+            # El noveno dígito de la cédula o del RUC determina el día de presentación de la DPT.
             dias_por_digito = {'1': '10', '2': '12', '3': '14', '4': '16', '5': '18', '6': '20', '7': '22', '8': '24', '9': '26', '0': '28'}
-            datos['diadeclaracion'] = dias_por_digito[ruc[8]]
+            datos['diadeclaracion'] = dias_por_digito[identificacion[8]]
+            # Una cédula identifica a una persona natural; no se registra como persona jurídica.
+            if len(identificacion) == 10:
+                datos['tipo_contribuyente'] = 'PERSONA NATURAL'
+                datos['rep_legal'] = ''
         if not datos['nomclient']:
             errores.append('La razón social o nombre es obligatorio.')
         if not datos['dirclient']:
@@ -3561,6 +3566,12 @@ ANEXOS_CLIENTE = {
         'nombre': 'Declaración Patrimonial',
         'descripcion': 'Carga, consulta y descarga documentos de declaración patrimonial.',
         'carpeta': 'dpt',
+    },
+    'herencias': {
+        'titulo': 'HERENCIAS',
+        'nombre': 'Herencias, legados y donaciones',
+        'descripcion': 'Carga, consulta y descarga declaraciones, comprobantes y respaldos del Formulario 108.',
+        'carpeta': 'herencias',
     },
 }
 
