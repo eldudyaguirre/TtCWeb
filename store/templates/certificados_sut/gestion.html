@@ -44,6 +44,7 @@
       {% if gestiones %}
       <form class="sut-selector" method="get">
         <select name="gestion" aria-label="Seleccionar gestión" onchange="this.form.submit()">
+          {% if not seleccionada %}<option value="" selected disabled>Seleccionar gestión existente</option>{% endif %}
           {% for item in gestiones %}
           <option value="{{ item.id }}" {% if seleccionada and seleccionada.id == item.id %}selected{% endif %}>{{ item.anio }} · {{ item.empresa }}</option>
           {% endfor %}
@@ -93,7 +94,7 @@
     <p class="sut-help">Si el archivo contiene varios años, se mostrarán únicamente los trabajadores con períodos del año {{ seleccionada.anio }}. Al volver a importar se conservan las horas ya registradas.</p>
   </section>
 
-  <form method="post" action="{% url 'certificados_sut:guardar_gestion' %}">
+  <form method="post" action="{% url 'certificados_sut:guardar_registros' %}">
     {% csrf_token %}
     <input type="hidden" name="gestion_id" value="{{ seleccionada.id }}">
     <section class="sut-card">
@@ -109,13 +110,8 @@
         <div class="sut-field"><label>Fecha de inicio de capacitación</label><input type="date" name="fecha_inicio" value="{{ seleccionada.fecha_inicio|date:'Y-m-d' }}"></div>
         <div class="sut-field"><label>Fecha de fin de capacitación</label><input type="date" name="fecha_fin" value="{{ seleccionada.fecha_fin|date:'Y-m-d' }}"></div>
       </div>
-      <p style="margin:15px 0 0"><button class="sut-btn" type="submit">Guardar datos de la empresa</button></p>
     </section>
-  </form>
 
-  <form method="post" action="{% url 'certificados_sut:guardar_registros' %}">
-    {% csrf_token %}
-    <input type="hidden" name="gestion_id" value="{{ seleccionada.id }}">
     <section class="sut-card">
       <h2>3. Temáticas de capacitación</h2>
       <div class="sut-grid">
@@ -161,11 +157,12 @@
         </table>
       </div>
       <div class="sut-actions" style="margin-top:15px">
-        <button class="sut-btn" type="submit">Guardar capacitaciones</button>
+        <button class="sut-btn" type="submit">Guardar datos y capacitaciones</button>
         <a class="sut-btn secondary" href="{% url 'certificados_sut:documentos' %}?gestion_id={{ seleccionada.id }}">Generar certificados, planificaciones y asistencias</a>
       </div>
       {% else %}
       <p class="sut-muted">Todavía no hay trabajadores en esta gestión. Carga el Excel del IESS para desplegar la nómina aquí.</p>
+      <p style="margin:15px 0 0"><button class="sut-btn" type="submit">Guardar datos de la gestión</button></p>
       {% endif %}
     </section>
   </form>
