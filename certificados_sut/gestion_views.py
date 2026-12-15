@@ -100,6 +100,11 @@ def guardar_gestion(request):
         anio = int(request.POST.get("anio", ""))
         if not 2000 <= anio <= 2100:
             raise ValueError("Selecciona un año entre 2000 y 2100.")
+        if anio != gestion.anio:
+            raise ValueError(
+                "No se puede cambiar el año de una gestión existente. "
+                "Crea una nueva gestión para el otro año."
+            )
         empresa = request.POST.get("empresa", "").strip()
         if not empresa:
             raise ValueError("Ingresa el nombre de la empresa.")
