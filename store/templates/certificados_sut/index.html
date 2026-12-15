@@ -8,7 +8,8 @@
 {% block content %}
 <div class="sut-wrap">
   <div class="sut-heading">
-    <div><h1>Certificados SUT 2025</h1></div>
+    <div><h1>Documentos de capacitación SUT</h1><p class="sut-subtitle">Generación de certificados, planificaciones y registros de asistencia.</p></div>
+    <a class="sut-btn secondary" href="{% url 'certificados_sut:inicio' %}">Volver a capacitaciones</a>
     {% if trabajadores %}<a class="sut-btn danger" href="{% url 'certificados_sut:limpiar' %}">Nueva ejecución</a>{% endif %}
   </div>
   {% if error %}<div class="sut-alert">{{ error }}</div>{% endif %}

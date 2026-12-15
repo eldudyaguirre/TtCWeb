@@ -65,7 +65,7 @@
             <a href="{% url 'admin_blog' %}" class="{% if request.resolver_match.url_name == 'admin_blog' %}active{% endif %}"><i class="fi fi-rr-edit"></i><span>Blog y noticias</span></a>
             {% if admin_usuario|upper == "SA" %}
             <a href="{% url 'certificados_sut:inicio' %}" class="{% if request.resolver_match.app_name == 'certificados_sut' %}active{% endif %}">
-                <i class="fi fi-rr-diploma"></i><span>Certificados SUT 2025</span>
+                <i class="fi fi-rr-diploma"></i><span>Capacitaciones SUT</span>
             </a>
             {% endif %}
             <a href="{% url 'admin_comunicaciones' %}" class="{% if 'admin_comunicacion' in request.resolver_match.url_name or request.resolver_match.url_name == 'admin_comunicaciones' %}active{% endif %}"><i class="fi fi-rr-megaphone"></i><span>Comunicaciones</span></a>
