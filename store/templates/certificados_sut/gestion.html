@@ -58,6 +58,12 @@
     </div>
   </div>
 
+  {% if messages %}
+    {% for message in messages %}
+    <div class="sut-alert">{{ message }}</div>
+    {% endfor %}
+  {% endif %}
+
   {% if not seleccionada %}
   <section class="sut-card">
     <h2>Nueva gestión anual</h2>
@@ -100,7 +106,7 @@
     <section class="sut-card">
       <h2>2. Datos de la empresa y responsables</h2>
       <div class="sut-grid">
-        <div class="sut-field"><label>Año de gestión</label><input type="number" name="anio" min="2000" max="2100" value="{{ seleccionada.anio }}" required></div>
+        <div class="sut-field"><label>Año de gestión</label><input type="number" name="anio" min="2000" max="2100" value="{{ seleccionada.anio }}" readonly required></div>
         <div class="sut-field"><label>Nombre de la empresa</label><input name="empresa" value="{{ seleccionada.empresa }}" maxlength="200" required></div>
         <div class="sut-field"><label>RUC</label><input name="ruc" value="{{ seleccionada.ruc }}" maxlength="13"></div>
         <div class="sut-field"><label>Teléfono de contacto</label><input name="telefono" value="{{ seleccionada.telefono }}"></div>
