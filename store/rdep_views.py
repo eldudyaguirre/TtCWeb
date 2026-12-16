@@ -166,21 +166,43 @@ def trabajador_editar(request, ruc, proceso_id, trabajador_id):
                     data[key] = request.POST.get(key, "").strip()
                 elif field.get("kind") == "select":
                     data[key] = data.get(key, "")
-        trabajador.datos = data
-        trabajador.identificacion = str(data.get("idRet", "")).strip()
-        trabajador.tipo_identificacion = str(data.get("tipIdRet", "C")).strip()
-        trabajador.apellidos = str(data.get("apellidoTrab", "")).strip()
-        trabajador.nombres = str(data.get("nombreTrab", "")).strip()
-        trabajador.revisado = request.POST.get("revisado") == "on"
-        try:
-            trabajador.save()
-            messages.success(
-                request,
-                "Datos guardados." if trabajador.revisado else "Datos guardados; la ficha sigue pendiente de revisión.",
-            )
-            return redirect("rdep_proceso", ruc=ruc, proceso_id=proceso_id)
-        except IntegrityError:
-            messages.error(request, "Ya existe otro trabajador con esa identificación en este proceso.")
+        identificacion = str(data.get("idRet", "")).strip()
+        tipo_identificacion = str(data.get("tipIdRet", "")).strip()
+        apellidos = str(data.get("apellidoTrab", "")).strip()
+        nombres = str(data.get("nombreTrab", "")).strip()
+        if not re.fullmatch(r"[0-9A-Za-z]{3,13}", identificacion):
+            messages.error(request, "La identificación debe tener entre 3 y 13 caracteres alfanuméricos.")
+        elif tipo_identificacion not in {"C", "P", "E"}:
+            messages.error(request, "Selecciona un tipo de identificación admitido por el SRI.")
+        elif not re.fullmatch(r"[A-Za-z ]{2,100}", apellidos) or not re.fullmatch(r"[A-Za-z ]{2,100}", nombres):
+            messages.error(request, "Apellidos y nombres deben tener entre 2 y 100 caracteres, solo letras sin tildes y espacios.")
+        else:
+            trabajador.datos = data
+            trabajador.identificacion = identificacion
+            trabajador.tipo_identificacion = tipo_identificacion
+            trabajador.apellidos = apellidos
+            trabajador.nombres = nombres
+            trabajador.revisado = request.POST.get("revisado") == "on"
+            try:
+                with transaction.atomic():
+                    trabajador.save()
+                    if proceso_obj.estado == RdepProceso.Estado.XML_GENERADO:
+                        proceso_obj.estado = RdepProceso.Estado.BORRADOR
+                        proceso_obj.zip_relativo = ""
+                        proceso_obj.xml_nombre = ""
+                        proceso_obj.validaciones = {
+                            **(proceso_obj.validaciones or {}),
+                            "xml_xsd": "PENDIENTE",
+                            "zip": "DESACTUALIZADO",
+                        }
+                        proceso_obj.save()
+                messages.success(
+                    request,
+                    "Datos guardados." if trabajador.revisado else "Datos guardados; la ficha sigue pendiente de revisión.",
+                )
+                return redirect("rdep_proceso", ruc=ruc, proceso_id=proceso_id)
+            except IntegrityError:
+                messages.error(request, "Ya existe otro trabajador con esa identificación en este proceso.")
 
     groups = []
     for group in FIELD_GROUPS:
