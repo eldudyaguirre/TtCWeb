@@ -21,7 +21,7 @@ from .models.archivo import Archivo
 from .models.rdep import RdepProceso, RdepTrabajador
 from .services.archivos.storage import data_root
 from .services.rdep.campos import FIELD_GROUPS
-from .services.rdep.importador import importar_planillas, money
+from .services.rdep.importador import cargo_sugiere_gerencia, importar_planillas, money
 from .services.rdep.xml import generar_xml_rdep
 
 logger = logging.getLogger(__name__)
@@ -100,7 +100,10 @@ def procesar(request, ruc):
                 salario_basico=salario_basico,
                 validaciones={
                     "filas_leidas": resultado["filas_leidas"],
+                    "grupos_consolidados": resultado["grupos_consolidados"],
                     "trabajadores": len(resultado["trabajadores"]),
+                    "excluidos": resultado["excluidos"],
+                    "cantidad_excluidos": len(resultado["excluidos"]),
                     "advertencias": resultado["advertencias"],
                     "metodo": "Importador IESS basado en el layout VB6; datos calculados son preliminares.",
                 },
@@ -121,8 +124,10 @@ def procesar(request, ruc):
             ])
         messages.success(
             request,
-            f"Excel procesado: {resultado['filas_leidas']} filas consolidadas en "
-            f"{len(resultado['trabajadores'])} trabajadores. Revisa cada ficha antes de emitir el XML.",
+            f"Excel procesado: {resultado['filas_leidas']} filas; "
+            f"{len(resultado['trabajadores'])} trabajadores incluidos y "
+            f"{len(resultado['excluidos'])} titulares del RUC excluidos. "
+            "Confirma la clasificación de los cargos de gerencia antes de emitir.",
         )
         return redirect("rdep_proceso", ruc=ruc, proceso_id=proceso.pk)
     except Exception as exc:
@@ -136,15 +141,40 @@ def proceso(request, ruc, proceso_id):
         return redirect("admin_login")
     cliente, proceso_obj = _get_proceso(ruc, proceso_id)
     trabajadores = list(proceso_obj.trabajadores.all())
-    revisados = sum(1 for item in trabajadores if item.revisado)
+    incluidos = [
+        item for item in trabajadores
+        if (item.datos or {}).get("rdep_clasificacion", "DEPENDENCIA") != "MANDATARIO"
+    ]
+    mandatarios = [
+        item for item in trabajadores
+        if (item.datos or {}).get("rdep_clasificacion", "DEPENDENCIA") == "MANDATARIO"
+    ]
+    pendientes_clasificacion = [
+        item for item in incluidos
+        if (item.datos or {}).get("rdep_clasificacion") == "PENDIENTE"
+    ]
+    pendientes_ids = {
+        item.pk for item in incluidos
+        if not item.revisado or (item.datos or {}).get("rdep_clasificacion") == "PENDIENTE"
+    }
+    revisados = sum(
+        1 for item in incluidos
+        if item.revisado and (item.datos or {}).get("rdep_clasificacion", "DEPENDENCIA") != "PENDIENTE"
+    )
+    excluded_owner = (proceso_obj.validaciones or {}).get("excluidos", [])
     return render(request, "admin/rdep_proceso.html", {
         "cliente": cliente,
         "proceso": proceso_obj,
         "trabajadores": trabajadores,
         "total_trabajadores": len(trabajadores),
+        "trabajadores_incluidos": len(incluidos),
+        "excluidos_total": len(excluded_owner) + len(mandatarios),
+        "excluidos_titulares": excluded_owner,
+        "mandatarios_excluidos": mandatarios,
+        "pendientes_clasificacion": pendientes_clasificacion,
         "revisados": revisados,
-        "pendientes": len(trabajadores) - revisados,
-        "puede_generar": bool(trabajadores) and revisados == len(trabajadores),
+        "pendientes": len(pendientes_ids),
+        "puede_generar": bool(incluidos) and not pendientes_ids,
     })
 
 
@@ -208,8 +238,13 @@ def trabajador_editar(request, ruc, proceso_id, trabajador_id):
     for group in FIELD_GROUPS:
         prepared = []
         for field in group["fields"]:
+            if field["key"] == "rdep_clasificacion" and not (
+                (trabajador.datos_origen or {}).get("cargo_gerencia")
+                or cargo_sugiere_gerencia((trabajador.datos_origen or {}).get("puestos", []))
+            ):
+                continue
             item = dict(field)
-            item["value"] = (trabajador.datos or {}).get(field["key"], "")
+            item["value"] = (trabajador.datos or {}).get(field["key"], "DEPENDENCIA")
             prepared.append(item)
         groups.append({"title": group["title"], "fields": prepared})
 
@@ -226,9 +261,24 @@ def generar(request, ruc, proceso_id):
     if not _admin(request):
         return redirect("admin_login")
     cliente, proceso_obj = _get_proceso(ruc, proceso_id)
-    trabajadores = list(proceso_obj.trabajadores.order_by("orden"))
+    registros = list(proceso_obj.trabajadores.order_by("orden"))
+    pendientes_clasificacion = [
+        t for t in registros
+        if (t.datos or {}).get("rdep_clasificacion") == "PENDIENTE"
+    ]
+    if pendientes_clasificacion:
+        messages.error(
+            request,
+            f"No se puede emitir: confirma si {len(pendientes_clasificacion)} cargo(s) de gerencia "
+            "corresponden a trabajador o mandatario con poder general.",
+        )
+        return redirect("rdep_proceso", ruc=ruc, proceso_id=proceso_id)
+    trabajadores = [
+        t for t in registros
+        if (t.datos or {}).get("rdep_clasificacion", "DEPENDENCIA") != "MANDATARIO"
+    ]
     if not trabajadores:
-        messages.error(request, "No existen trabajadores para generar el XML.")
+        messages.error(request, "No existen trabajadores bajo relación de dependencia para generar el XML.")
         return redirect("rdep_proceso", ruc=ruc, proceso_id=proceso_id)
     pendientes = [t for t in trabajadores if not t.revisado]
     if pendientes:
@@ -288,6 +338,7 @@ def generar(request, ruc, proceso_id):
                     "zip": "GENERADO",
                     "generado_en": timezone.now().isoformat(),
                     "trabajadores_emitidos": len(trabajadores),
+                    "mandatarios_excluidos": len(registros) - len(trabajadores),
                 }
                 proceso_obj.save()
         except Exception:
