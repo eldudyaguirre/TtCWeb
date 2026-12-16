@@ -23,3 +23,4 @@ from .cobranza_envio_masivo import CobranzaEnvioMasivo
 
 from .iess_rdep_job import IessRdepJob
 from .iess_decimo_tercero_job import IessDecimoTerceroJob
+from .iess_rdep_declaracion import IessRdepDeclaracion, IessRdepEmpleado
