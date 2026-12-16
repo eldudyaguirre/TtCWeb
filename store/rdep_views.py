@@ -189,6 +189,10 @@ def proceso(request, ruc, proceso_id):
         documento.filas_pendientes_clasificacion = sum(
             1 for fila in preview if fila["requiere_clasificacion"]
         )
+        documento.filas_mandatarios_excluidos = sum(
+            1 for fila in preview
+            if fila["coincide"] and not fila["en_rdep"] and not fila["requiere_clasificacion"]
+        )
         documento.filas_sin_coincidencia = len(preview) - documento.filas_coincidentes
 
     return render(request, "admin/rdep_proceso.html", {
