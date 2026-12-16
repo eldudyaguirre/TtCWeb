@@ -698,11 +698,19 @@ def revertir_pdf(request, ruc, proceso_id, documento_id):
         pk=documento_id,
         proceso=proceso_obj,
     )
-    if documento.estado != RdepDocumentoPDF.Estado.APLICADO:
-        messages.error(request, "Solo se puede revertir un formulario que esté aplicado completamente.")
+    if documento.estado not in {
+        RdepDocumentoPDF.Estado.APLICADO,
+        RdepDocumentoPDF.Estado.REV_PARCIAL,
+    }:
+        messages.error(request, "Este formulario no tiene una aplicación pendiente de reversión.")
         return redirect("rdep_proceso", ruc=ruc, proceso_id=proceso_id)
 
-    reversados = []
+    resultado_previo = documento.resultado or {}
+    ya_reversados = {
+        item.get("identificacion")
+        for item in resultado_previo.get("revertidos", [])
+    }
+    reversados = list(resultado_previo.get("revertidos", []))
     conflictos = []
     with transaction.atomic():
         trabajadores = {
@@ -718,6 +726,8 @@ def revertir_pdf(request, ruc, proceso_id, documento_id):
 
         for registro in (documento.resultado or {}).get("aplicados", []):
             identificacion = registro.get("identificacion")
+            if identificacion in ya_reversados:
+                continue
             trabajador = trabajadores.get(identificacion)
             if not trabajador:
                 conflictos.append({
