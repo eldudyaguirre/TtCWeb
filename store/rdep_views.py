@@ -600,6 +600,7 @@ def aplicar_pdf(request, ruc, proceso_id, documento_id):
                 "valor_anterior": format(valor_anterior, ".2f"),
                 "valor_aplicado": format(valor_final, ".2f"),
                 "modo": modo,
+                "ejercicio_pago_confirmado": proceso_obj.anio,
                 "periodo_desde": documento.periodo_desde.isoformat(),
                 "periodo_hasta": documento.periodo_hasta.isoformat(),
             })
@@ -622,6 +623,7 @@ def aplicar_pdf(request, ruc, proceso_id, documento_id):
             **(documento.resultado or {}),
             "campo_xml": campo,
             "modo_aplicacion": modo,
+            "ejercicio_pago_confirmado": proceso_obj.anio,
             "aplicados": aplicados,
             "no_encontrados": no_encontrados,
             "trabajadores_excluidos": excluidos,
