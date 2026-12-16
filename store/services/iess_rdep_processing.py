@@ -470,10 +470,14 @@ def validar_empleado(empleado):
     porcentaje = Decimal("0")
     try:
         porcentaje = Decimal(str(datos.get("porcentajeDiscap", "0")))
-        if not porcentaje.is_finite() or porcentaje < 0 or porcentaje > 100:
+        if not porcentaje.is_finite():
+            errores.append("El porcentaje de discapacidad debe ser un número finito.")
+            porcentaje = Decimal("0")
+        elif porcentaje < 0 or porcentaje > 100:
             errores.append("El porcentaje de discapacidad debe estar entre 0 y 100.")
     except (InvalidOperation, TypeError, ValueError):
         errores.append("El porcentaje de discapacidad no es válido.")
+        porcentaje = Decimal("0")
 
     if condicion == "01" and porcentaje != 0:
         errores.append("La condición sin discapacidad debe registrar porcentaje 0.")
