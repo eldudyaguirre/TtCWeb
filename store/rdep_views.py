@@ -187,7 +187,9 @@ def proceso(request, ruc, proceso_id):
                 "titular_excluido": titular_excluido,
                 "nombre_rdep": (
                     f"{trabajador_pdf.apellidos} {trabajador_pdf.nombres}"
-                    if trabajador_pdf else ""
+                    if trabajador_pdf else (
+                        titulares_excluidos_por_id.get(fila.get("identificacion"), {}).get("nombre", "")
+                    )
                 ),
             })
         documento.preview_filas = preview
