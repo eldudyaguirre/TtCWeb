@@ -3961,10 +3961,24 @@ def admin_anexo_archivos(request, ruc, modulo):
             })
 
     from .models.iess_rdep_job import IessRdepJob
+    from .models.rdep import RdepProceso
     trabajos_iess = (
         IessRdepJob.objects.filter(cliente=cliente)
         .order_by('-creado_en')[:8]
     ) if es_rdep else []
+    trabajo_iess_completado = (
+        IessRdepJob.objects.filter(
+            cliente=cliente,
+            anio=anio_rdep_seleccionado,
+            estado=IessRdepJob.Estado.COMPLETADO,
+        ).exclude(archivo_relativo='').order_by('-creado_en').first()
+    ) if es_rdep else None
+    proceso_rdep = (
+        RdepProceso.objects.filter(
+            cliente=cliente,
+            anio=anio_rdep_seleccionado,
+        ).order_by('-creado_en').first()
+    ) if es_rdep else None
 
     return render(request, 'admin/anexo_archivos.html', {
         'cliente': cliente,
@@ -3981,6 +3995,8 @@ def admin_anexo_archivos(request, ruc, modulo):
         'anio_actual': anio_actual,
         'anio_rdep_seleccionado': anio_rdep_seleccionado,
         'trabajos_iess': trabajos_iess,
+        'trabajo_iess_completado': trabajo_iess_completado,
+        'proceso_rdep': proceso_rdep,
         'error_anexo': error,
         'exito_anexo': exito,
         'total_registros': len(registros),
