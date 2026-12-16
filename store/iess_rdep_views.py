@@ -1,5 +1,13 @@
 from django.contrib import messages
 from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse
+
+
+def _volver_a_rdep(ruc, anio=None):
+    url = reverse("admin_anexo_archivos", kwargs={"ruc": ruc, "modulo": "rdep"})
+    if anio is not None:
+        return redirect(f"{url}?periodo_rdep={anio}")
+    return redirect(url)
 from django.views.decorators.http import require_POST
 
 from .models import Cliente
@@ -16,7 +24,7 @@ def iniciar_consulta(request, ruc):
     cliente = get_object_or_404(Cliente, pk=ruc)
     if not str(cliente.cediess or "").strip() or not str(cliente.claveiess or "").strip():
         messages.error(request, "El cliente no tiene las credenciales IESS completas en su ficha.")
-        return redirect("admin_anexo_archivos", ruc=ruc, modulo="rdep")
+        return _volver_a_rdep(ruc, anio)
 
     try:
         anio = int(request.POST.get("anio", ""))
@@ -35,7 +43,7 @@ def iniciar_consulta(request, ruc):
     ).exists()
     if activo:
         messages.warning(request, f"Ya existe una consulta IESS pendiente o en proceso para {anio}.")
-        return redirect("admin_anexo_archivos", ruc=ruc, modulo="rdep")
+        return _volver_a_rdep(ruc, anio)
 
     IessRdepJob.objects.create(
         cliente=cliente,
