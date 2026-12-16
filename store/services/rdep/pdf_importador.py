@@ -15,7 +15,7 @@ ROW_RE = re.compile(r"^\s*\d{1,3}\s+(?P<ident>\d{10})\b(?P<rest>.*)$")
 FORM_RE = re.compile(r"FORMULARIO\s*N[°ºO]?\s*([A-Z]{2}\d+)", re.IGNORECASE)
 RUC_RE = re.compile(r"R\.?\s*U\.?\s*C\.?\s*:\s*(\d{13})", re.IGNORECASE)
 PERIOD_RE = re.compile(
-    r"Per[ií]odo\\s+Reportado\\s*:\\s*(\\d{2}/\\d{2}/\\d{4}\\s*-\\s*\\d{2}/\\s*\\d{1,2}/\\s*\\d{4})",
+    r"Per[ií]odo\s+Reportado\s*:\s*(\d{2}/\d{2}/\d{4}\s*-\s*\d{2}/\s*\d{1,2}/\s*\d{4})",
     re.IGNORECASE,
 )
 TOTAL_RE = re.compile(r"Total\s+General", re.IGNORECASE)
@@ -105,7 +105,7 @@ def parsear_documento_rdep_pdf(pdf_bytes):
         raise ValueError(
             f"El formulario {formulario} no está en estado Registrado (estado detectado: {estado})."
         )
-    if not re.search(r"Proceso\s+Registrado", text, re.IGNORECASE):
+    if not re.search(r"Pr\s*o\s*ceso\s+Registrado", text, re.IGNORECASE):
         raise ValueError(f"El formulario {formulario} no contiene la constancia 'Proceso Registrado'.")
 
     periodo_desde, periodo_hasta = _periodo(text)
