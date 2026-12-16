@@ -13,6 +13,7 @@
   <div><small>Excluidos del RDEP</small><strong>{{ excluidos_total }}</strong></div>
   <div><small>Fichas revisadas</small><strong>{{ revisados }}</strong></div>
   <div><small>Pendientes</small><strong>{{ pendientes }}</strong></div>
+  <div><small>Salario básico usado</small><strong>$ {{ proceso.salario_basico|floatformat:2 }}</strong></div>
  </div>
  <p class="rdep-note"><strong>Importante:</strong> los valores iniciales se basan en las columnas del consolidado IESS y en las fórmulas de referencia del antiguo módulo VB6. No son una liquidación tributaria definitiva. Verifica remuneraciones adicionales, utilidades, décimos, fondo de reserva, gastos personales, discapacidad, exoneraciones e impuesto causado antes de marcar cada ficha como revisada.</p>
  {% if proceso.validaciones.advertencias %}
@@ -74,7 +75,7 @@
 </div>
 <style>
 .rdep-panel,.rdep-table-card{background:#fff;border:1px solid var(--admin-border);border-radius:12px;margin-top:18px;padding:20px}
-.rdep-stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.rdep-stats{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
 .rdep-stats>div{padding:13px;border:1px solid var(--admin-border);border-radius:9px;background:#f9fbfc}
 .rdep-stats small{display:block;color:var(--admin-muted);font-size:11px}
 .rdep-stats strong{display:block;margin-top:6px;font-size:20px;color:var(--admin-dark)}
