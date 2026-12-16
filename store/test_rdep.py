@@ -34,6 +34,44 @@ class RdepImportTests(SimpleTestCase):
         self.assertEqual(employee["datos"]["decimCuar"], "55.56")
         self.assertEqual(employee["datos_origen"]["filas_iess"], 2)
 
+    def test_excluye_completamente_al_titular_del_ruc_persona_natural(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "iess.xlsx"
+            book = Workbook()
+            sheet = book.active
+            sheet.append(["", "", "Identificación", "Nombre", "Puesto", "Sueldo", "Días", "", "Aporte"])
+            sheet.append(["", "", "", "", "", "", "", "", ""])
+            # Excel puede convertir la cédula 0102487170 en el número 102487170.
+            sheet.append(["", "", 102487170, "TITULAR RUC NOMBRE", "PROPIETARIO", 1500, 30, "", 141.75])
+            sheet.append(["", "", "1712345678", "PEREZ GOMEZ JUAN CARLOS", "EMPLEADO", 1200, 30, "", 113.40])
+            book.save(path)
+
+            result = importar_planillas(path, "0102487170001", 2020, Decimal("400.00"))
+
+        self.assertEqual(result["grupos_consolidados"], 2)
+        self.assertEqual(len(result["excluidos"]), 1)
+        self.assertEqual(result["excluidos"][0]["identificacion"], "0102487170")
+        self.assertEqual(result["excluidos"][0]["filas_iess"], 1)
+        self.assertEqual(len(result["trabajadores"]), 1)
+        self.assertEqual(result["trabajadores"][0]["identificacion"], "1712345678")
+
+    def test_cargo_de_gerencia_exige_clasificacion_antes_de_emitir(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "iess.xlsx"
+            book = Workbook()
+            sheet = book.active
+            sheet.append(["", "", "Identificación", "Nombre", "Puesto", "Sueldo", "Días", "", "Aporte"])
+            sheet.append(["", "", "", "", "", "", "", "", ""])
+            sheet.append(["", "", "1712345678", "PEREZ GOMEZ JUAN CARLOS", "GERENTE GENERAL", 1200, 30, "", 113.40])
+            book.save(path)
+
+            result = importar_planillas(path, "0102487170001", 2020, Decimal("400.00"))
+
+        self.assertEqual(len(result["excluidos"]), 0)
+        self.assertEqual(len(result["trabajadores"]), 1)
+        self.assertTrue(result["trabajadores"][0]["datos_origen"]["cargo_gerencia"])
+        self.assertEqual(result["trabajadores"][0]["datos"]["rdep_clasificacion"], "PENDIENTE")
+
     def test_xml_usa_esquema_vigente_y_pasa_xsd_local(self):
         with TemporaryDirectory() as temp:
             path = Path(temp) / "iess.xlsx"
@@ -52,6 +90,7 @@ class RdepImportTests(SimpleTestCase):
         )
         self.assertIn(b"<rdep>", xml_bytes)
         self.assertIn(b"<tipoTrabajDiscap>04</tipoTrabajDiscap>", xml_bytes)
+        self.assertNotIn(b"rdep_clasificacion", xml_bytes)
         self.assertTrue(validar_xml_rdep(xml_bytes))
 
     def test_rechaza_tipo_de_identificacion_fuera_del_xsd(self):
