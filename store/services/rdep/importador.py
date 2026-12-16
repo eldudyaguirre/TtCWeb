@@ -44,11 +44,7 @@ def clean_identifier(value):
     text = str(value).strip()
     if text.endswith(".0") and text[:-2].isdigit():
         text = text[:-2]
-    text = re.sub(r"\s+", "", text)
-    # Excel puede convertir cédulas que empiezan por cero en números de 9 dígitos.
-    if text.isdigit() and len(text) == 9:
-        text = text.zfill(10)
-    return text
+    return re.sub(r"\\s+", "", text)
 
 def plain_name(value):
     text = unicodedata.normalize("NFKD", str(value or ""))
@@ -163,9 +159,19 @@ def importar_planillas(path, ruc, anio, salario_basico):
         apellidos, nombres = split_name(grupo["nombre_original"])
 
         # El titular persona natural del RUC no se reporta como trabajador de sí mismo.
-        if titular_identificacion and ident == titular_identificacion:
+        coincide_titular = bool(
+            titular_identificacion
+            and (
+                ident == titular_identificacion
+                or (
+                    titular_identificacion.startswith("0")
+                    and ident == titular_identificacion[1:]
+                )
+            )
+        )
+        if coincide_titular:
             excluidos.append({
-                "identificacion": ident,
+                "identificacion": titular_identificacion,
                 "nombre": grupo["nombre_original"],
                 "filas_iess": grupo["filas"],
                 "sueldo_consolidado": money_text(grupo["salario"]),
