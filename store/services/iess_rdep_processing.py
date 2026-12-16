@@ -422,10 +422,11 @@ def validar_empleado(empleado):
         errores.append("La cédula debe tener 10 dígitos.")
 
     for label, value in (("Apellidos", empleado.apellidos), ("Nombres", empleado.nombres)):
-        clean = _ascii_name(value)
+        raw_name = str(value or "").strip()
+        clean = _ascii_name(raw_name)
         if len(clean) < 2 or len(clean) > 100:
             errores.append(f"{label}: ingresa entre 2 y 100 letras.")
-        if str(value or "") != clean:
+        if not re.fullmatch(r"[A-Za-z ]+", raw_name) or "  " in raw_name or "ñ" in raw_name.lower():
             errores.append(f"{label}: usa solo letras sin tildes, ñ, símbolos ni espacios dobles.")
 
     datos = empleado.datos or {}
