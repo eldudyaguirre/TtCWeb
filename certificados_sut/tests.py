@@ -6,7 +6,19 @@ from django.test import SimpleTestCase
 from openpyxl import Workbook
 
 from .excel import leer_nomina
-from .views import _es_sa, _proteger
+from .views import HORAS_INICIALES, TEMAS, TEMAS_INICIALES, _es_sa, _proteger
+
+
+class CertificadosSutTemasTests(SimpleTestCase):
+    def test_catalogo_y_horas_iniciales_tienen_seis_temas(self):
+        self.assertEqual(TEMAS, 6)
+        self.assertEqual(len(TEMAS_INICIALES), 6)
+        self.assertEqual(
+            TEMAS_INICIALES[4],
+            "IGUALDAD DE OPORTUNIDADES, INCLUSIÓN LABORAL Y CONCILIACIÓN DE LA VIDA LABORAL Y FAMILIAR",
+        )
+        self.assertEqual(TEMAS_INICIALES[5], "EL VALOR DE LOS TRABAJOS DESDE UNA PERSPECTIVA DE IGUALDAD DE GÉNERO Y SIN DISCRIMINACIÓN")
+        self.assertEqual(HORAS_INICIALES, ["8", "8", "8", "8", "8", "2"])
 
 
 class CertificadosSutAccessTests(SimpleTestCase):
@@ -57,7 +69,7 @@ class CertificadosSutExcelTests(SimpleTestCase):
         por_cedula = {item["cedula"]: item for item in trabajadores}
         self.assertEqual(por_cedula["0100000001"]["periodos"], ["2026-01", "2026-02"])
         self.assertEqual(por_cedula["0100000002"]["periodos"], ["2026-02"])
-        self.assertEqual(por_cedula["0100000001"]["horas"], ["10", "10", "10", "10", "2"])
+        self.assertEqual(por_cedula["0100000001"]["horas"], ["8", "8", "8", "8", "8", "2"])
 
 
 
