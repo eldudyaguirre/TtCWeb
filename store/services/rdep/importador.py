@@ -155,9 +155,10 @@ def importar_planillas(path, ruc, anio, salario_basico):
             obs.append(f"Se consolidaron {grupo['filas']} filas de planillas para esta identificación.")
         if not grupo["aporte_disponible"]:
             obs.append("La columna I no registra aportes; se estimó 9,45% del sueldo. Verifique contra el IESS.")
+            aporte_iess = (grupo["salario"] * Decimal("0.0945")).quantize(CENT, rounding=ROUND_HALF_UP)
         elif grupo["aporte_faltante_filas"]:
             obs.append(f"La columna I está vacía en {grupo['aporte_faltante_filas']} fila(s); se sumaron únicamente los valores informados.")
-            aporte_iess = (grupo["salario"] * Decimal("0.0945")).quantize(CENT, rounding=ROUND_HALF_UP)
+            aporte_iess = grupo["aporte"].quantize(CENT, rounding=ROUND_HALF_UP)
         else:
             aporte_iess = grupo["aporte"].quantize(CENT, rounding=ROUND_HALF_UP)
 
