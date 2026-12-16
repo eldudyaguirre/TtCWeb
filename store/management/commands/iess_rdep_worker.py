@@ -1,26 +1,31 @@
+import hashlib
 import logging
 import os
+import shutil
 import socket
 import time
-import traceback
-import shutil
 import uuid
+from datetime import timedelta
 from pathlib import Path
 
 from django.core.management.base import BaseCommand
 from django.db import close_old_connections, transaction
+from django.db.models import Q
 from django.utils import timezone
 
-from store.models import Cliente
 from store.models.iess_rdep_job import IessRdepJob
 from store.models.archivo import Archivo
 from store.services.archivos.storage import data_root
 
 logger = logging.getLogger("iess.rdep.worker")
-logging.basicConfig(level=logging.INFO, format="%(asctime)s | IESS-RDEP | %(levelname)s | %(message)s")
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | IESS-RDEP | %(levelname)s | %(message)s",
+)
 
 LOGIN_URL = "https://www.iess.gob.ec/empleador-web/pages/principal.jsf"
 CONSULTA_URL = "https://www.iess.gob.ec/empleador-web/pages/consultas/consultaPlanillas.jsf"
+PERFIL_EXPIRACION_MINUTOS = 15
 
 
 class Command(BaseCommand):
@@ -29,32 +34,73 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--once", action="store_true")
         parser.add_argument("--interval", type=int, default=5)
-        parser.add_argument("--headful", action="store_true", help="Abre Chromium visible para diagnóstico.")
+        parser.add_argument(
+            "--headful",
+            action="store_true",
+            help="Abre Chromium visible para diagnóstico.",
+        )
 
     def handle(self, *args, **options):
-        interval = max(2, options["interval"])
+        # Playwright Sync API mantiene un loop de eventos en el proceso.
+        # El worker es un proceso independiente y secuencial.
+        os.environ.setdefault("DJANGO_ALLOW_ASYNC_UNSAFE", "true")
+        self.interval = max(2, options["interval"])
         self.headful = options["headful"]
         self.worker_id = f"{socket.gethostname()}-{os.getpid()}"
-        self.stdout.write(self.style.SUCCESS(f"IESS RDEP Worker iniciado: {self.worker_id}"))
+        self.stdout.write(
+            self.style.SUCCESS(f"IESS RDEP Worker iniciado: {self.worker_id}")
+        )
+
         while True:
             close_old_connections()
             try:
+                self.recover_stale_jobs()
                 job = self.claim_job()
                 if job:
                     self.process_job(job.pk)
                 elif options["once"]:
                     return
                 else:
-                    time.sleep(interval)
+                    time.sleep(self.interval)
             except Exception:
-                logger.exception("Error general del worker.")
+                logger.exception("Error general del worker IESS RDEP.")
                 if options["once"]:
                     raise
-                time.sleep(interval)
+                time.sleep(self.interval)
             finally:
                 close_old_connections()
+
             if options["once"]:
                 return
+
+    def recover_stale_jobs(self):
+        """Devuelve a la cola trabajos cuyo worker desapareció sin cerrar el estado."""
+        limite = timezone.now() - timedelta(minutes=PERFIL_EXPIRACION_MINUTOS)
+        trabajos = IessRdepJob.objects.filter(
+            estado=IessRdepJob.Estado.PROCESANDO,
+        ).filter(
+            Q(heartbeat_en__lt=limite) | Q(heartbeat_en__isnull=True)
+        )
+        ids = list(trabajos.values_list("pk", flat=True))
+        if not ids:
+            return
+
+        recuperados = IessRdepJob.objects.filter(pk__in=ids).update(
+            estado=IessRdepJob.Estado.PENDIENTE,
+            worker_id="",
+            iniciado_en=None,
+            heartbeat_en=None,
+            mensaje=(
+                "Trabajo recuperado automáticamente: el worker anterior dejó de "
+                "actualizar su actividad. Se volverá a intentar."
+            ),
+        )
+        if recuperados:
+            logger.warning(
+                "Se recuperaron %s trabajos RDEP sin actividad: %s",
+                recuperados,
+                ids,
+            )
 
     def claim_job(self):
         with transaction.atomic():
@@ -66,47 +112,77 @@ class Command(BaseCommand):
             )
             if not job:
                 return None
+
+            now = timezone.now()
             job.estado = IessRdepJob.Estado.PROCESANDO
             job.worker_id = self.worker_id
-            job.iniciado_en = timezone.now()
-            job.heartbeat_en = timezone.now()
-            job.mensaje = "Iniciando sesión en el portal del IESS."
-            job.save(update_fields=["estado", "worker_id", "iniciado_en", "heartbeat_en", "mensaje"])
+            job.iniciado_en = now
+            job.heartbeat_en = now
+            job.mensaje = "Preparando navegador y autenticación IESS."
+            job.error_detalle = ""
+            job.save(
+                update_fields=[
+                    "estado",
+                    "worker_id",
+                    "iniciado_en",
+                    "heartbeat_en",
+                    "mensaje",
+                    "error_detalle",
+                ]
+            )
+            logger.info(
+                "Trabajo RDEP tomado | job=%s | cliente=%s | año=%s",
+                job.pk,
+                job.cliente_id,
+                job.anio,
+            )
             return job
+
+    def update_job(self, job, message):
+        IessRdepJob.objects.filter(pk=job.pk).update(
+            mensaje=message,
+            heartbeat_en=timezone.now(),
+        )
+        logger.info("Job RDEP %s: %s", job.pk, message)
 
     def process_job(self, job_id):
         job = IessRdepJob.objects.select_related("cliente").get(pk=job_id)
         cliente = job.cliente
-        cedula = str(cliente.cediess or "").strip()
+        usuario = str(cliente.cediess or "").strip()
         clave = str(cliente.claveiess or "")
-        if not cedula or not clave:
-            raise_job_error(job, "El cliente no tiene cédula patronal y clave IESS configuradas.")
+
+        if not usuario:
+            self.fail(job, "Falta el usuario IESS del empleador (campo cediess).")
+            return
+        if not clave.strip():
+            self.fail(job, "Falta la clave IESS general (campo claveiess).")
             return
 
         try:
-            from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
+            from playwright.sync_api import sync_playwright
         except ImportError:
-            raise_job_error(job, "Playwright no está instalado en el entorno de TtCWeb.")
+            self.fail(job, "Playwright no está instalado en el entorno de TtCWeb.")
             return
 
-        # Perfil IESS exclusivo: nunca reutilizar el perfil Chrome de Conta/SRI.
-        # Se crea un directorio distinto por trabajo, con identificador único.
-        profile_root = data_root() / "_iess_rdep_profiles"
-        profile_root.mkdir(parents=True, exist_ok=True)
-        profile_dir = profile_root / f"iess_rdep_{job.pk}_{uuid.uuid4().hex}"
-        profile_dir.mkdir(parents=False, exist_ok=False)
-        logger.info(
-            "Iniciando navegador IESS aislado | job=%s | worker=%s | pid=%s | perfil=%s",
-            job.pk, self.worker_id, os.getpid(), profile_dir,
-        )
-
+        profile_root = None
+        profile_dir = None
         context = None
         resultado_descarga = None
+
         try:
-            # Estas actualizaciones se hacen antes de iniciar Playwright.
-            job.mensaje = "Iniciando sesión en el portal del IESS."
-            job.heartbeat_en = timezone.now()
-            job.save(update_fields=["mensaje", "heartbeat_en"])
+            profile_root = data_root() / "_iess_rdep_profiles"
+            profile_root.mkdir(parents=True, exist_ok=True)
+            profile_dir = profile_root / f"iess_rdep_{job.pk}_{uuid.uuid4().hex}"
+            profile_dir.mkdir(parents=False, exist_ok=False)
+
+            logger.info(
+                "Iniciando navegador IESS aislado | job=%s | worker=%s | perfil=%s",
+                job.pk,
+                self.worker_id,
+                profile_dir,
+            )
+            self.update_job(job, "Iniciando navegador Chromium para el IESS.")
+
             with sync_playwright() as p:
                 context = p.chromium.launch_persistent_context(
                     user_data_dir=str(profile_dir),
@@ -115,113 +191,458 @@ class Command(BaseCommand):
                     viewport={"width": 1365, "height": 900},
                 )
                 page = context.new_page()
-                page.set_default_timeout(25000)
+                page.set_default_timeout(30000)
                 page.goto(LOGIN_URL, wait_until="domcontentloaded")
-                campos_texto = page.locator("input[type='text'], input:not([type])")
-                campos_clave = page.locator("input[type='password']")
-                if campos_texto.count() < 1 or campos_clave.count() < 1:
-                    raise RuntimeError("No se reconocieron los campos de acceso del portal IESS.")
-                campos_texto.first.fill(cedula)
-                campos_clave.first.fill(clave)
-                boton = page.get_by_role("button", name="Ingresar")
-                if boton.count():
-                    boton.first.click()
-                else:
-                    submit = page.locator("input[type='submit'], button[type='submit']")
-                    if not submit.count():
-                        raise RuntimeError("No se encontró el botón de ingreso del portal IESS.")
-                    submit.first.click()
+
+                usuario_input = page.locator("input[name='j_username']")
+                clave_input = page.locator("input[name='j_password']")
+                if usuario_input.count() != 1 or clave_input.count() != 1:
+                    diagnostico = self.capture_page_diagnostics(
+                        page, cliente, job, "login_controles_no_reconocidos"
+                    )
+                    raise RuntimeError(
+                        "No se reconocieron los campos j_username y j_password "
+                        f"del portal IESS. Diagnóstico: {diagnostico}"
+                    )
+
+                self.update_job(job, "Ingresando credenciales del empleador en el IESS.")
+                usuario_input.fill(usuario)
+                clave_input.fill(clave)
+
+                submit = page.locator("input[type='submit']")
+                if not submit.count():
+                    submit = page.get_by_role("button", name="Ingresar")
+                if not submit.count():
+                    diagnostico = self.capture_page_diagnostics(
+                        page, cliente, job, "login_sin_boton"
+                    )
+                    raise RuntimeError(
+                        "No se encontró el botón para iniciar sesión en el IESS. "
+                        f"Diagnóstico: {diagnostico}"
+                    )
+
+                submit.first.click()
                 page.wait_for_load_state("domcontentloaded")
                 page.wait_for_timeout(1800)
-                if "principal.jsf" in page.url and page.locator("input[type='password']").count():
-                    raise RuntimeError("El IESS no aceptó el acceso o solicitó una verificación adicional.")
+
+                if page.locator("input[name='j_password']").count():
+                    try:
+                        texto_login = page.locator("body").inner_text(timeout=5000).lower()
+                    except Exception:
+                        texto_login = ""
+
+                    if any(
+                        palabra in texto_login
+                        for palabra in (
+                            "contraseña incorrecta",
+                            "clave incorrecta",
+                            "usuario o clave incorrectos",
+                            "usuario o contraseña incorrectos",
+                            "credenciales incorrectas",
+                            "datos de acceso incorrectos",
+                            "password incorrect",
+                            "invalid credentials",
+                        )
+                    ):
+                        detalle = "El IESS rechazó el usuario o la contraseña registrados."
+                    elif any(
+                        palabra in texto_login
+                        for palabra in (
+                            "usuario bloqueado",
+                            "cuenta bloqueada",
+                            "bloqueo de usuario",
+                            "acceso bloqueado",
+                            "user locked",
+                            "account locked",
+                        )
+                    ):
+                        detalle = "El usuario de acceso al IESS parece estar bloqueado."
+                    else:
+                        detalle = (
+                            "El IESS mantuvo el formulario de acceso. Verifique credenciales, "
+                            "bloqueos o una verificación adicional."
+                        )
+
+                    diagnostico = self.capture_page_diagnostics(
+                        page, cliente, job, "login_no_autenticado"
+                    )
+                    raise RuntimeError(f"{detalle} Diagnóstico: {diagnostico}")
+
+                self.update_job(job, "Sesión IESS iniciada; abriendo consulta de planillas.")
                 page.goto(CONSULTA_URL, wait_until="domcontentloaded")
                 page.wait_for_timeout(1200)
-                if page.locator("input[type='password']").count():
-                    raise RuntimeError("La sesión IESS no quedó autenticada; revisar credenciales o verificación.")
+                if page.locator("input[name='j_password']").count():
+                    diagnostico = self.capture_page_diagnostics(
+                        page, cliente, job, "sesion_no_conservada"
+                    )
+                    raise RuntimeError(
+                        "La sesión IESS no quedó autenticada al abrir planillas. "
+                        f"Diagnóstico: {diagnostico}"
+                    )
+
                 resultado_descarga = self.consultar_y_descargar(page, job, cliente)
+                self.update_job(job, "Excel validado; cerrando navegador y registrando archivo.")
                 context.close()
                 context = None
-                logger.info("Navegador IESS cerrado | job=%s | perfil=%s", job.pk, profile_dir)
 
-            # IMPORTANTE: el ORM se ejecuta después de salir de sync_playwright().
+            # Persistir Archivo y estado solo después de cerrar Playwright.
             self.registrar_descarga_y_completar(job, cliente, resultado_descarga)
+
         except Exception as exc:
-            logger.exception("Falló job IESS RDEP %s (cliente %s, año %s).", job.pk, cliente.pk, job.anio)
-            raise_job_error(job, f"{type(exc).__name__}: {exc}")
+            logger.exception(
+                "Falló job IESS RDEP %s (cliente %s, año %s).",
+                job.pk,
+                cliente.pk,
+                job.anio,
+            )
+            self.fail(job, f"{type(exc).__name__}: {exc}")
+
         finally:
-            # Cerrar exclusivamente el contexto persistente de este job IESS.
             if context is not None:
                 try:
                     context.close()
                 except Exception:
-                    logger.warning("No se pudo cerrar el contexto IESS del job %s.", job.pk, exc_info=True)
-            # El perfil IESS solo puede eliminarse dentro de su propio directorio.
-            try:
-                resolved_root = profile_root.resolve()
-                resolved_profile = profile_dir.resolve()
-                if resolved_profile.parent == resolved_root and resolved_profile.name.startswith("iess_rdep_"):
-                    shutil.rmtree(resolved_profile, ignore_errors=True)
-            except Exception:
-                logger.warning("No se pudo limpiar el perfil temporal IESS del job %s.", job.pk, exc_info=True)
+                    logger.warning(
+                        "No se pudo cerrar el contexto IESS del job %s.",
+                        job.pk,
+                        exc_info=True,
+                    )
+
+            if profile_root is not None and profile_dir is not None:
+                try:
+                    resolved_root = profile_root.resolve()
+                    resolved_profile = profile_dir.resolve()
+                    if (
+                        resolved_profile.parent == resolved_root
+                        and resolved_profile.name.startswith("iess_rdep_")
+                    ):
+                        shutil.rmtree(resolved_profile, ignore_errors=True)
+                except Exception:
+                    logger.warning(
+                        "No se pudo limpiar el perfil temporal IESS del job %s.",
+                        job.pk,
+                        exc_info=True,
+                    )
+
+    def esperar_ajax_formulario(self, page, accion):
+        """Confirma las respuestas JSF/RichFaces antes de seguir manipulando el DOM."""
+        try:
+            with page.expect_response(
+                lambda response: (
+                    response.request.method == "POST"
+                    and "consultaPlanillas.jsf" in response.url
+                ),
+                timeout=30000,
+            ) as respuesta_info:
+                accion()
+
+            respuesta = respuesta_info.value
+            if not respuesta.ok:
+                raise RuntimeError(
+                    f"El IESS respondió HTTP {respuesta.status} durante la actualización."
+                )
+
+            page.wait_for_function(
+                """() => {
+                    const modal = document.getElementById('panelModalPorFavorEspereContainer');
+                    return !modal || getComputedStyle(modal).display === 'none';
+                }""",
+                timeout=30000,
+            )
+            return respuesta
+        except Exception as exc:
+            raise RuntimeError(
+                "No se pudo confirmar la actualización AJAX del formulario IESS "
+                f"({type(exc).__name__}: {exc})."
+            ) from exc
 
     def consultar_y_descargar(self, page, job, cliente):
-        # El portal es JSF y sus controles pueden cambiar. Se usan etiquetas visibles
-        # y se falla de forma explícita si el formulario no coincide, sin descargar
-        # un archivo de otra consulta.
-        selects = page.locator("select")
-        if selects.count() < 2:
-            raise RuntimeError("No se encontraron los selectores de Alcance y Tipo de Planilla.")
-        selects.nth(0).select_option(label="Consolidado")
-        selects.nth(1).select_option(label="Todos")
-        entradas = page.locator("input[type='text'], input:not([type])")
-        if entradas.count() < 2:
-            raise RuntimeError("No se encontraron los campos Desde y Hasta del período.")
-        # El primer campo es "Cédula del Afiliado"; no lo modificamos.
-        # Los dos últimos campos de texto corresponden a Desde y Hasta.
-        entradas.nth(entradas.count() - 2).fill(f"{job.anio}-01")
-        entradas.last.fill(f"{job.anio}-12")
-        aceptar = page.locator("input[type=submit][value*=Aceptar], input[type=button][value*=Aceptar], button:has-text(Aceptar), a:has-text(Aceptar)")
-        if not aceptar.count():
-            raise RuntimeError("No se encontró el botón Aceptar de la consulta.")
-        aceptar.first.click()
-        page.wait_for_load_state("domcontentloaded")
-        page.wait_for_timeout(1500)
-        excel = page.get_by_role("link", name="XLS")
-        if not excel.count():
-            excel = page.locator("a, button").filter(has_text="XLS")
-        if not excel.count():
-            excel = page.locator("a").filter(has=page.locator("img[alt*='XLS'], img[src*='xls'], img[title*='XLS']"))
-        if not excel.count():
-            raise RuntimeError("La consulta terminó, pero no se identificó el botón Excel/XLS.")
+        """Consulta planillas consolidadas del año fiscal enero-diciembre."""
+        alcance = page.locator("#consultaPlanillasForm\\:comboAlcance")
+        if alcance.count() != 1:
+            diagnostico = self.capture_page_diagnostics(
+                page, cliente, job, "consolidado_sin_selector_alcance"
+            )
+            raise RuntimeError(
+                "No se identificó el selector Alcance de Consulta. "
+                f"Diagnóstico: {diagnostico}"
+            )
+
+        opciones = alcance.locator("option").all_text_contents()
+        opcion_consolidado = next(
+            (
+                texto.strip()
+                for texto in opciones
+                if texto.strip().casefold() == "consolidado"
+            ),
+            None,
+        )
+        if not opcion_consolidado:
+            diagnostico = self.capture_page_diagnostics(
+                page, cliente, job, "consolidado_sin_opcion_consolidado"
+            )
+            raise RuntimeError(
+                "El selector Alcance no ofrece la opción Consolidado. "
+                f"Opciones detectadas: {opciones}. Diagnóstico: {diagnostico}"
+            )
+
+        self.update_job(job, "Configurando alcance Consolidado en el IESS.")
+        self.esperar_ajax_formulario(
+            page,
+            lambda: alcance.select_option(label=opcion_consolidado),
+        )
+
+        alcance = page.locator("#consultaPlanillasForm\\:comboAlcance")
+        seleccionado = alcance.locator("option:checked").inner_text().strip()
+        if seleccionado.casefold() != "consolidado":
+            diagnostico = self.capture_page_diagnostics(
+                page, cliente, job, "consolidado_alcance_no_confirmado"
+            )
+            raise RuntimeError(
+                "El IESS no conservó el alcance Consolidado. "
+                f"Valor detectado: {seleccionado!r}. Diagnóstico: {diagnostico}"
+            )
+
+        # RDEP usa el ejercicio fiscal calendario, no el ciclo diciembre-noviembre
+        # del Décimo Tercero.
+        periodo_desde = f"{job.anio}-01"
+        periodo_hasta = f"{job.anio}-12"
+
+        desde_selector = "#consultaPlanillasForm\\:calendarioDesde"
+        hasta_selector = "#consultaPlanillasForm\\:calendarioHasta"
+        desde = page.locator(desde_selector)
+        hasta = page.locator(hasta_selector)
+        if desde.count() != 1 or hasta.count() != 1:
+            diagnostico = self.capture_page_diagnostics(
+                page, cliente, job, "consolidado_sin_periodo"
+            )
+            raise RuntimeError(
+                "No se identificaron los campos Desde/Hasta del periodo. "
+                f"Diagnóstico: {diagnostico}"
+            )
+
+        self.update_job(
+            job,
+            f"Configurando periodo fiscal {job.anio}: enero a diciembre.",
+        )
+        for selector, valor in (
+            (desde_selector, periodo_desde),
+            (hasta_selector, periodo_hasta),
+        ):
+            campo = page.locator(selector)
+            campo.wait_for(state="visible", timeout=10000)
+            campo.click()
+            campo.press("Control+A")
+            campo.press_sequentially(valor, delay=90)
+            campo.press("Tab")
+            page.wait_for_timeout(250)
+
+        desde = page.locator(desde_selector)
+        hasta = page.locator(hasta_selector)
+        valores_periodo = (desde.input_value().strip(), hasta.input_value().strip())
+        if valores_periodo != (periodo_desde, periodo_hasta):
+            diagnostico = self.capture_page_diagnostics(
+                page, cliente, job, "consolidado_periodos_no_guardados"
+            )
+            raise RuntimeError(
+                "El IESS no conservó el periodo escrito mediante teclado. "
+                f"Valores detectados: {valores_periodo}. Diagnóstico: {diagnostico}"
+            )
+
+        datos_formulario = page.locator("#consultaPlanillasForm").evaluate(
+            """form => {
+                const data = new FormData(form);
+                return Array.from(data.entries()).map(([name, value]) => ({
+                    name, value: String(value)
+                }));
+            }"""
+        )
+        nombres_desde = [
+            item["name"] for item in datos_formulario
+            if item["value"] == periodo_desde
+        ]
+        nombres_hasta = [
+            item["name"] for item in datos_formulario
+            if item["value"] == periodo_hasta
+        ]
+        if not nombres_desde or not nombres_hasta:
+            diagnostico = self.capture_page_diagnostics(
+                page, cliente, job, "consolidado_fechas_fuera_formdata"
+            )
+            raise RuntimeError(
+                "Las fechas aparecen en pantalla, pero no pertenecen al formulario enviado. "
+                f"Desde={nombres_desde}, Hasta={nombres_hasta}. Diagnóstico: {diagnostico}"
+            )
+
+        aceptar = page.locator("#consultaPlanillasForm\\:btnConsultar")
+        if aceptar.count() != 1:
+            diagnostico = self.capture_page_diagnostics(
+                page, cliente, job, "consolidado_sin_aceptar"
+            )
+            raise RuntimeError(
+                "No se identificó el botón de consulta consolidada. "
+                f"Diagnóstico: {diagnostico}"
+            )
+
+        self.update_job(job, f"Enviando consulta de planillas consolidadas {job.anio} al IESS.")
+        self.esperar_ajax_formulario(page, lambda: aceptar.click())
+
+        excel = None
+        ultimo_estado = ""
+        self.update_job(job, "El IESS está generando el Excel de planillas.")
+        for intento in range(90):
+            candidatos = page.get_by_role("link", name="XLS")
+            if not candidatos.count():
+                candidatos = page.locator("a, button").filter(has_text="XLS")
+            if not candidatos.count():
+                candidatos = page.locator("a").filter(
+                    has=page.locator(
+                        "img[alt*='XLS'], img[src*='xls'], img[title*='XLS']"
+                    )
+                )
+            if candidatos.count():
+                excel = candidatos.first
+                break
+
+            try:
+                ultimo_estado = page.locator("body").inner_text(timeout=3000)[-2500:]
+            except Exception:
+                pass
+
+            if intento and intento % 10 == 0:
+                self.update_job(
+                    job,
+                    f"Esperando el Excel del IESS ({intento}/90 segundos).",
+                )
+            page.wait_for_timeout(1000)
+
+        if excel is None:
+            diagnostico = self.capture_page_diagnostics(
+                page, cliente, job, "consolidado_sin_excel"
+            )
+            raise RuntimeError(
+                "El IESS no mostró el control Excel/XLS tras esperar 90 segundos. "
+                f"Último contenido visible: {ultimo_estado[-700:]}. "
+                f"Diagnóstico: {diagnostico}"
+            )
+
         with page.expect_download(timeout=60000) as descarga:
-            excel.first.click()
+            excel.click()
+
         archivo = descarga.value
-        destino_dir = data_root() / str(cliente.ruccedcli).strip() / "anexos" / "rdep" / str(job.anio)
-        destino_dir.mkdir(parents=True, exist_ok=True)
-        extension = Path(archivo.suggested_filename or "").suffix.lower()
+        return self.guardar_descarga(archivo, job, cliente)
+
+    def guardar_descarga(self, descarga, job, cliente):
+        extension = Path(descarga.suggested_filename or "").suffix.lower()
         if extension not in {".xls", ".xlsx"}:
-            extension = ".xls"
+            raise RuntimeError(
+                "El IESS no entregó un Excel .xls o .xlsx; "
+                f"nombre recibido: {descarga.suggested_filename!r}."
+            )
+
+        folder = (
+            data_root()
+            / str(cliente.ruccedcli).strip()
+            / "anexos"
+            / "rdep"
+            / str(job.anio)
+        )
+        folder.mkdir(parents=True, exist_ok=True)
+
         nombre = f"IESS_RDEP_PLANILLAS__{job.anio}{extension}"
-        destino = destino_dir / nombre
-        archivo.save_as(str(destino))
-        if not destino.is_file() or destino.stat().st_size < 100:
-            raise RuntimeError("El archivo Excel descargado está vacío o incompleto.")
-        relative = (Path(str(cliente.ruccedcli).strip()) / "anexos" / "rdep" / str(job.anio) / nombre).as_posix()
-        import hashlib
-        digest = hashlib.sha256(destino.read_bytes()).hexdigest()
+        destination = folder / nombre
+        temporal = folder / f".{nombre}.{uuid.uuid4().hex}.part"
+
+        try:
+            descarga.save_as(str(temporal))
+            if not temporal.is_file() or temporal.stat().st_size < 100:
+                raise RuntimeError("El Excel descargado está vacío o incompleto.")
+
+            firma = temporal.read_bytes()[:8]
+            firma_xls = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+            if extension == ".xlsx" and firma[:2] != b"PK":
+                raise RuntimeError("El archivo .xlsx no tiene una firma ZIP válida.")
+            if extension == ".xls" and firma != firma_xls:
+                raise RuntimeError("El archivo .xls no tiene una firma OLE válida.")
+
+            temporal.replace(destination)
+        finally:
+            temporal.unlink(missing_ok=True)
+
+        digest = hashlib.sha256(destination.read_bytes()).hexdigest()
+        relative = (
+            Path(str(cliente.ruccedcli).strip())
+            / "anexos"
+            / "rdep"
+            / str(job.anio)
+            / nombre
+        ).as_posix()
+
+        logger.info(
+            "Excel RDEP guardado | job=%s | archivo=%s | bytes=%s | sha256=%s",
+            job.pk,
+            destination,
+            destination.stat().st_size,
+            digest,
+        )
         return {
             "relative": relative,
             "nombre": nombre,
             "extension": extension,
-            "tamano": destino.stat().st_size,
+            "tamano": destination.stat().st_size,
             "sha256": digest,
         }
 
+    def capture_page_diagnostics(self, page, cliente, job, label):
+        folder = (
+            data_root()
+            / str(cliente.ruccedcli).strip()
+            / "anexos"
+            / "rdep"
+            / str(job.anio)
+            / "diagnostico_iess"
+        )
+        folder.mkdir(parents=True, exist_ok=True)
+        stem = f"{label}_job_{job.pk}"
+        html_path = folder / f"{stem}.html"
+        screenshot_path = folder / f"{stem}.png"
+        controls_path = folder / f"{stem}_controles.txt"
+
+        html_path.write_text(page.content(), encoding="utf-8")
+        page.screenshot(path=str(screenshot_path), full_page=True)
+        controles = page.locator("input, button, a, select").evaluate_all(
+            """els => els.map((e, i) => ({
+                index: i,
+                tag: e.tagName,
+                id: e.id || "",
+                name: e.getAttribute("name") || "",
+                type: e.getAttribute("type") || "",
+                value: e.getAttribute("value") || "",
+                text: (e.innerText || e.textContent || "").trim()
+                    .replace(/\s+/g, " ").slice(0, 250),
+                title: e.getAttribute("title") || "",
+                alt: e.getAttribute("alt") || "",
+                href: e.getAttribute("href") || "",
+                outerHTML: e.outerHTML.slice(0, 600)
+            }))"""
+        )
+        controls_path.write_text(
+            f"URL: {page.url}\nTITULO: {page.title()}\n"
+            + __import__("json").dumps(controles, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        logger.error(
+            "Diagnóstico IESS RDEP guardado | URL=%s | HTML=%s | PNG=%s | CONTROLES=%s",
+            page.url,
+            html_path,
+            screenshot_path,
+            controls_path,
+        )
+        return str(folder)
+
     def registrar_descarga_y_completar(self, job, cliente, resultado):
-        """Persiste el archivo y el estado cuando Playwright ya está cerrado."""
         if not resultado:
-            raise RuntimeError("La descarga IESS no devolvió los datos del archivo.")
+            raise RuntimeError("La descarga IESS no devolvió datos del archivo.")
 
         relative = resultado["relative"]
         Archivo.objects.update_or_create(
@@ -233,7 +654,8 @@ class Command(BaseCommand):
                 "nombre_fisico": resultado["nombre"],
                 "extension": resultado["extension"],
                 "mime_type": (
-                    "application/vnd.ms-excel" if resultado["extension"] == ".xls"
+                    "application/vnd.ms-excel"
+                    if resultado["extension"] == ".xls"
                     else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                 ),
                 "tamano": resultado["tamano"],
@@ -242,22 +664,29 @@ class Command(BaseCommand):
                 "activo": True,
             },
         )
-        job.estado = IessRdepJob.Estado.COMPLETADO
-        job.archivo_relativo = relative
-        job.mensaje = "Excel de planillas descargado y guardado correctamente."
-        job.terminado_en = timezone.now()
-        job.heartbeat_en = timezone.now()
-        job.error_detalle = ""
-        job.save(update_fields=[
-            "estado", "archivo_relativo", "mensaje", "terminado_en",
-            "heartbeat_en", "error_detalle",
-        ])
 
+        IessRdepJob.objects.filter(pk=job.pk).update(
+            estado=IessRdepJob.Estado.COMPLETADO,
+            archivo_relativo=relative,
+            mensaje="Excel de planillas descargado, validado y guardado correctamente.",
+            terminado_en=timezone.now(),
+            heartbeat_en=timezone.now(),
+            error_detalle="",
+        )
+        logger.info(
+            "Job RDEP completado | job=%s | cliente=%s | año=%s | archivo=%s",
+            job.pk,
+            cliente.pk,
+            job.anio,
+            relative,
+        )
 
-def raise_job_error(job, message):
-    job.estado = IessRdepJob.Estado.ERROR
-    job.mensaje = "La consulta IESS terminó con error."
-    job.error_detalle = str(message)[:4000]
-    job.terminado_en = timezone.now()
-    job.save(update_fields=["estado", "mensaje", "error_detalle", "terminado_en"])
-    logger.error("Job %s: %s", job.pk, message)
+    def fail(self, job, message):
+        IessRdepJob.objects.filter(pk=job.pk).update(
+            estado=IessRdepJob.Estado.ERROR,
+            mensaje="La consulta IESS RDEP terminó con error.",
+            error_detalle=str(message)[:4000],
+            terminado_en=timezone.now(),
+            heartbeat_en=timezone.now(),
+        )
+        logger.error("Job IESS RDEP %s: %s", job.pk, message)

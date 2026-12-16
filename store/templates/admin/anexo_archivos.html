@@ -18,10 +18,27 @@
  </form>
  {% if trabajos_iess %}
  <div class="ats-table-wrap" style="margin-top:16px"><table class="ats-table"><thead><tr><th>Periodo</th><th>Estado</th><th>Mensaje</th><th>Solicitado</th></tr></thead><tbody>
- {% for job in trabajos_iess %}<tr><td>{{ job.anio }}</td><td>{{ job.get_estado_display }}</td><td>{{ job.mensaje|default:"En espera" }}{% if job.error_detalle %}<small>{{ job.error_detalle }}</small>{% endif %}</td><td>{{ job.creado_en|date:"d/m/Y H:i" }}</td></tr>{% endfor %}
+ {% for job in trabajos_iess %}<tr data-iess-estado="{{ job.estado }}"><td>{{ job.anio }}</td><td>{{ job.get_estado_display }}</td><td>{{ job.mensaje|default:"En espera" }}{% if job.error_detalle %}<small>{{ job.error_detalle }}</small>{% endif %}</td><td>{{ job.creado_en|date:"d/m/Y H:i" }}</td></tr>{% endfor %}
  </tbody></table></div>
  {% endif %}
 </section>
+<script>
+(function(){
+  const filas = Array.from(document.querySelectorAll("[data-iess-estado]"));
+  const activo = filas.some(fila =>
+    ["PENDIENTE", "PROCESANDO"].includes(fila.dataset.iessEstado)
+  );
+  if (!activo) return;
+
+  const estado = document.createElement("p");
+  estado.className = "ats-message ats-success";
+  estado.textContent = "La consulta IESS sigue en curso. Esta pantalla se actualizará automáticamente cada 5 segundos.";
+  const seccion = document.querySelector(".admin-card[style*='margin-top:20px']");
+  if (seccion) seccion.appendChild(estado);
+
+  window.setTimeout(() => window.location.reload(), 5000);
+})();
+</script>
 {% endif %}
 <section class="ats-grid">
   <article class="admin-card ats-card">
