@@ -148,6 +148,7 @@ def importar_planillas(path, ruc, anio, salario_basico):
         else:
             tipo_id = "P"
             obs = ["Identificación no reconocida como cédula ecuatoriana; confirme tipo C/P/E y formato."]
+        obs.append("Verifique la separación de apellidos y nombres contra el documento de identidad; la importación toma los dos primeros términos como apellidos, igual que el formulario VB6.")
         if len(apellidos) < 2 or len(nombres) < 2:
             obs.append("Revise la separación de apellidos y nombres.")
         obs.append("El consolidado IESS no reemplaza nómina ni contiene todos los datos tributarios. Complete ingresos adicionales, utilidades, gastos personales, exoneraciones y valores de impuesto según los soportes del periodo.")
