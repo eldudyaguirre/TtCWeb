@@ -36,7 +36,7 @@
  </div>
  <div class="rdep-table-wrap">
   <table class="rdep-table">
-   <thead><tr><th>#</th><th>Identificación</th><th>Trabajador</th><th>Sueldo</th><th>Aporte IESS</th><th>Filas IESS</th><th>Revisión</th><th></th></tr></thead>
+   <thead><tr><th>#</th><th>Identificación</th><th>Trabajador</th><th>Sueldo</th><th>Aporte IESS</th><th>Días IESS</th><th>Filas</th><th>Revisión</th><th></th></tr></thead>
    <tbody>
    {% for trabajador in trabajadores %}
     <tr>
@@ -47,12 +47,12 @@
      </td>
      <td>$ {{ trabajador.datos.suelSal|default:"0.00" }}</td>
      <td>$ {{ trabajador.datos.apoPerIess|default:"0.00" }}</td>
-     <td>{{ trabajador.datos_origen.filas_iess|default:"1" }}</td>
+     <td>{{ trabajador.datos_origen.dias_acumulados|default:"0" }}</td><td>{{ trabajador.datos_origen.filas_iess|default:"1" }}</td>
      <td>{% if trabajador.revisado %}<span class="rdep-status ok">Revisado</span>{% else %}<span class="rdep-status pending">Pendiente</span>{% endif %}</td>
      <td><a href="{% url 'rdep_trabajador_editar' ruc=cliente.ruccedcli proceso_id=proceso.pk trabajador_id=trabajador.pk %}" class="rdep-edit">Editar ficha</a></td>
     </tr>
    {% empty %}
-    <tr><td colspan="8">No hay trabajadores importados.</td></tr>
+    <tr><td colspan="9">No hay trabajadores importados.</td></tr>
    {% endfor %}
    </tbody>
   </table>
