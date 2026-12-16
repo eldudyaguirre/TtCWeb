@@ -12,7 +12,7 @@ FIELD_GROUPS = [
             {"key":"apellidoTrab","label":"Apellidos","kind":"text"},
             {"key":"nombreTrab","label":"Nombres","kind":"text"},
             {"key":"estab","label":"Establecimiento","kind":"text","max_length":3},
-            {"key":"residenciaTrab","label":"Residencia","kind":"select","choices":[("00","Residente"),("01","No residente"),("02","Otra condición")]},
+            {"key":"residenciaTrab","label":"Residencia","kind":"select","choices":[("00","Código 00"),("01","Código 01"),("02","Código 02")]},
             {"key":"paisResidencia","label":"Código de país","kind":"text","max_length":3},
             {"key":"aplicaConvenio","label":"Convenio de doble imposición","kind":"select","choices":[("SI","Sí"),("NO","No"),("NA","No aplica"),("SD","Sin dato")]},
             {"key":"tipoTrabajDiscap","label":"Condición de discapacidad","kind":"select","choices":[("01","Trabajador con discapacidad"),("02","Sustituto"),("03","Familiar bajo cuidado"),("04","No aplica"),("00","Código anterior / revisar")] },
