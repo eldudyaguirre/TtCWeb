@@ -104,9 +104,13 @@ def importar_planillas(path, ruc, anio, salario_basico):
     filas_leidas = 0
     advertencias_generales = []
     ruc_limpio = clean_identifier(ruc)
-    titular_identificacion = (
-        ruc_limpio[:10] if len(ruc_limpio) == 13 and ruc_limpio.isdigit() else ""
+    # Solo un RUC de persona natural contiene la cédula del titular en sus 10 primeros dígitos.
+    es_ruc_persona_natural = (
+        len(ruc_limpio) == 13
+        and ruc_limpio.isdigit()
+        and ruc_limpio[2] in "012345"
     )
+    titular_identificacion = ruc_limpio[:10] if es_ruc_persona_natural else ""
 
     for numero_fila, row in enumerate(_read_rows(path), start=3):
         identificacion = clean_identifier(row[2] if len(row) > 2 else None)
