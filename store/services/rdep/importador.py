@@ -11,6 +11,9 @@ import xlrd
 
 CENT = Decimal("0.01")
 ARTESANIA = "14-OPERARIOS Y APRENDICES DE ARTESANIA - CT"
+MANAGER_PATTERN = re.compile(
+    r"\b(GERENTE|GERENCIA|REPRESENTANTE LEGAL|APODERADO GENERAL|MANDATARIO)\b"
+)
 
 
 def money(value):
@@ -41,8 +44,7 @@ def clean_identifier(value):
     text = str(value).strip()
     if text.endswith(".0") and text[:-2].isdigit():
         text = text[:-2]
-    return re.sub(r"\s+", "", text)
-
+    return "".join(text.split())
 
 def plain_name(value):
     text = unicodedata.normalize("NFKD", str(value or ""))
@@ -64,6 +66,11 @@ def split_name(value):
     else:
         surnames, names = "SIN APELLIDO", "SIN NOMBRE"
     return surnames[:100], names[:100]
+
+
+def cargo_sugiere_gerencia(puestos):
+    """Identifica cargos que requieren confirmar si existe mandato general."""
+    return any(MANAGER_PATTERN.search(plain_name(puesto)) for puesto in (puestos or []))
 
 
 def _read_rows(path):
@@ -91,10 +98,19 @@ def _read_rows(path):
 
 
 def importar_planillas(path, ruc, anio, salario_basico):
-    """Consolida filas del IESS por identificación. Los importes calculados son preliminares."""
+    """Consolida el Excel IESS; excluye al titular del RUC y marca gerencias para revisión."""
     grupos = {}
     filas_leidas = 0
     advertencias_generales = []
+    ruc_limpio = clean_identifier(ruc)
+    # Solo un RUC de persona natural contiene la cédula del titular en sus 10 primeros dígitos.
+    es_ruc_persona_natural = (
+        len(ruc_limpio) == 13
+        and ruc_limpio.isdigit()
+        and ruc_limpio[2] in "012345"
+    )
+    titular_identificacion = ruc_limpio[:10] if es_ruc_persona_natural else ""
+
     for numero_fila, row in enumerate(_read_rows(path), start=3):
         identificacion = clean_identifier(row[2] if len(row) > 2 else None)
         if not identificacion:
@@ -136,9 +152,34 @@ def importar_planillas(path, ruc, anio, salario_basico):
 
     salario_basico = money(salario_basico)
     trabajadores = []
+    excluidos = []
     for orden, grupo in enumerate(grupos.values(), start=1):
         ident = grupo["identificacion"]
+        puestos = sorted(grupo["puestos"])
         apellidos, nombres = split_name(grupo["nombre_original"])
+
+        # El titular persona natural del RUC no se reporta como trabajador de sí mismo.
+        coincide_titular = bool(
+            titular_identificacion
+            and (
+                ident == titular_identificacion
+                or (
+                    titular_identificacion.startswith("0")
+                    and ident == titular_identificacion[1:]
+                )
+            )
+        )
+        if coincide_titular:
+            excluidos.append({
+                "identificacion": titular_identificacion,
+                "nombre": grupo["nombre_original"],
+                "filas_iess": grupo["filas"],
+                "sueldo_consolidado": money_text(grupo["salario"]),
+                "puestos": puestos,
+                "motivo": "Titular persona natural del RUC del empleador; excluido del RDEP.",
+            })
+            continue
+
         if len(ident) == 10 and ident.isdigit():
             tipo_id = "C"
             obs = []
@@ -148,12 +189,24 @@ def importar_planillas(path, ruc, anio, salario_basico):
         else:
             tipo_id = "P"
             obs = ["Identificación no reconocida como cédula ecuatoriana; confirme tipo C/P/E y formato."]
+
         obs.append("Verifique la separación de apellidos y nombres contra el documento de identidad; la importación toma los dos primeros términos como apellidos, igual que el formulario VB6.")
         if len(apellidos) < 2 or len(nombres) < 2:
             obs.append("Revise la separación de apellidos y nombres.")
         obs.append("El consolidado IESS no reemplaza nómina ni contiene todos los datos tributarios. Complete ingresos adicionales, utilidades, gastos personales, exoneraciones y valores de impuesto según los soportes del periodo.")
         if grupo["filas"] > 1:
             obs.append(f"Se consolidaron {grupo['filas']} filas de planillas para esta identificación.")
+
+        es_gerencia = cargo_sugiere_gerencia(puestos)
+        clasificacion_rdep = "PENDIENTE" if es_gerencia else "DEPENDENCIA"
+        if es_gerencia:
+            obs.append(
+                "Cargo de gerencia/representación detectado. Confirme el poder y las funciones: "
+                "si tiene poder general para representar y obligar a la empresa, clasifíquelo como "
+                "mandatario y exclúyalo del RDEP; si su poder se limita al régimen interno, "
+                "puede ser empleado (art. 308 del Código del Trabajo)."
+            )
+
         if not grupo["aporte_disponible"]:
             obs.append("La columna I no registra aportes; se estimó 9,45% del sueldo. Verifique contra el IESS.")
             aporte_iess = (grupo["salario"] * Decimal("0.0945")).quantize(CENT, rounding=ROUND_HALF_UP)
@@ -163,13 +216,12 @@ def importar_planillas(path, ruc, anio, salario_basico):
         else:
             aporte_iess = grupo["aporte"].quantize(CENT, rounding=ROUND_HALF_UP)
 
-        propietario = bool(ident.isdigit() and ruc[:10] == ident)
-        artesano = any(ARTESANIA in puesto for puesto in grupo["puestos"])
+        artesano = any(ARTESANIA in puesto for puesto in puestos)
         salario = grupo["salario"].quantize(CENT, rounding=ROUND_HALF_UP)
         dias = grupo["dias"].quantize(CENT, rounding=ROUND_HALF_UP)
-        if propietario or artesano:
+        if artesano:
             decimo_tercero = decimo_cuarto = fondo_reserva = Decimal("0.00")
-            obs.append("Se aplicó la exclusión histórica del formulario VB6 para propietario/artesano; confirme su procedencia antes de emitir.")
+            obs.append("Se aplicó la exclusión histórica de décimos y fondo de reserva del formulario VB6 para artesano; confirme su procedencia antes de emitir.")
         else:
             decimo_tercero = (salario / Decimal("12")).quantize(CENT, rounding=ROUND_HALF_UP)
             decimo_cuarto = (
@@ -203,12 +255,11 @@ def importar_planillas(path, ruc, anio, salario_basico):
             "impuestoRentaRebajaGastosPersonales": "0.00",
             "valRetAsuOtrosEmpls": "0.00", "valImpAsuEsteEmpl": "0.00",
             "valRet": "0.00",
+            # Campo interno; nunca se escribe en el XML.
+            "rdep_clasificacion": clasificacion_rdep,
         }
-        if not grupo["aporte_disponible"]:
-            # Keep the provenance of the estimate explicit in the process record.
-            pass
         trabajadores.append({
-            "orden": orden,
+            "orden": len(trabajadores) + 1,
             "identificacion": ident,
             "tipo_identificacion": tipo_id,
             "apellidos": apellidos,
@@ -219,16 +270,24 @@ def importar_planillas(path, ruc, anio, salario_basico):
                 "dias_acumulados": money_text(dias),
                 "aporte_iess_excel": money_text(grupo["aporte"]),
                 "aporte_iess_estimado": not grupo["aporte_disponible"],
-                "puestos": sorted(grupo["puestos"]),
-                "propietario": propietario,
+                "puestos": puestos,
+                "propietario": False,
                 "artesano": artesano,
+                "cargo_gerencia": es_gerencia,
             },
             "observaciones": obs,
         })
+
     if salario_basico <= 0:
         advertencias_generales.append("No se indicó salario básico unificado: el décimo cuarto quedó en cero y debe revisarse.")
+    if excluidos:
+        advertencias_generales.append(
+            f"Se excluyeron {len(excluidos)} titular(es) del RUC de la lista de trabajadores del RDEP."
+        )
     return {
         "trabajadores": trabajadores,
+        "excluidos": excluidos,
         "filas_leidas": filas_leidas,
+        "grupos_consolidados": len(grupos),
         "advertencias": advertencias_generales,
     }

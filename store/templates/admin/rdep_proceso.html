@@ -4,11 +4,13 @@
 <div class="admin-breadcrumb"><a class="admin-new-client-button admin-back-button" href="{% url 'admin_anexo_archivos' ruc=cliente.ruccedcli modulo='rdep' %}?periodo_rdep={{ proceso.anio }}">← Documentación RDEP</a></div>
 <div class="admin-page-header">
  <div><span class="admin-kicker">RDEP · Ejercicio fiscal {{ proceso.anio }}</span><h1>Revisión de trabajadores</h1><p>{{ cliente.nomclient }} · {{ cliente.ruccedcli }}</p></div>
- <span class="admin-report-count">{{ total_trabajadores }} trabajadores</span>
+ <span class="admin-report-count">{{ trabajadores_incluidos }} trabajadores incluidos</span>
 </div>
 <div class="rdep-panel">
  <div class="rdep-stats">
-  <div><small>Trabajadores importados</small><strong>{{ total_trabajadores }}</strong></div>
+  <div><small>Registros consolidados</small><strong>{{ grupos_consolidados }}</strong></div>
+  <div><small>Trabajadores incluidos</small><strong>{{ trabajadores_incluidos }}</strong></div>
+  <div><small>Excluidos del RDEP</small><strong>{{ excluidos_total }}</strong></div>
   <div><small>Fichas revisadas</small><strong>{{ revisados }}</strong></div>
   <div><small>Pendientes</small><strong>{{ pendientes }}</strong></div>
   <div><small>Salario básico usado</small><strong>$ {{ proceso.salario_basico|floatformat:2 }}</strong></div>
@@ -17,8 +19,16 @@
  {% if proceso.validaciones.advertencias %}
  <div class="rdep-warning"><strong>Advertencias de importación</strong><ul>{% for item in proceso.validaciones.advertencias %}<li>{{ item }}</li>{% endfor %}</ul></div>
  {% endif %}
+ {% if pendientes_clasificacion %}
+ <div class="rdep-warning"><strong>Clasificación laboral pendiente</strong><p>Hay {{ pendientes_clasificacion|length }} cargo(s) de gerencia o representación pendientes. Abre cada ficha y confirma si se trata de un trabajador bajo relación de dependencia o de un mandatario con poder general para representar y obligar a la empresa.</p></div>
+ {% endif %}
+ {% if excluidos_titulares %}
+ <div class="rdep-warning"><strong>Titulares de RUC excluidos del RDEP</strong>
+  <ul>{% for item in excluidos_titulares %}<li>{{ item.identificacion }} · {{ item.nombre }} · {{ item.filas_iess }} fila(s) IESS · $ {{ item.sueldo_consolidado }}. {{ item.motivo }}</li>{% endfor %}</ul>
+ </div>
+ {% endif %}
  <div class="rdep-toolbar">
-  <div><strong>Fuente:</strong> {{ proceso.fuente_relativa|default:"Excel IESS" }}<br><small>Filas leídas: {{ proceso.validaciones.filas_leidas }} · SHA-256: {{ proceso.fuente_sha256 }}</small></div>
+  <div><strong>Fuente:</strong> {{ proceso.fuente_relativa|default:"Excel IESS" }}<br><small>Filas leídas: {{ proceso.validaciones.filas_leidas }} · Grupos: {{ proceso.validaciones.grupos_consolidados }} · SHA-256: {{ proceso.fuente_sha256 }}</small></div>
   {% if proceso.zip_relativo %}
   <a class="rdep-button secondary" href="{% url 'rdep_descargar_zip' ruc=cliente.ruccedcli proceso_id=proceso.pk %}"><i class="fi fi-rr-download"></i> Descargar ZIP generado</a>
   {% endif %}
@@ -36,7 +46,7 @@
  </div>
  <div class="rdep-table-wrap">
   <table class="rdep-table">
-   <thead><tr><th>#</th><th>Identificación</th><th>Trabajador</th><th>Sueldo</th><th>Aporte IESS</th><th>Días IESS</th><th>Filas</th><th>Revisión</th><th></th></tr></thead>
+   <thead><tr><th>#</th><th>Identificación</th><th>Trabajador</th><th>Clasificación RDEP</th><th>Sueldo</th><th>Aporte IESS</th><th>Días IESS</th><th>Filas</th><th>Revisión</th><th></th></tr></thead>
    <tbody>
    {% for trabajador in trabajadores %}
     <tr>
@@ -45,14 +55,19 @@
      <td><strong>{{ trabajador.apellidos }} {{ trabajador.nombres }}</strong>
       {% if trabajador.observaciones %}<small class="rdep-observations">{{ trabajador.observaciones|join:" · " }}</small>{% endif %}
      </td>
+     <td>
+      {% if trabajador.datos.rdep_clasificacion == "MANDATARIO" %}<span class="rdep-status pending">Mandatario excluido</span>
+      {% elif trabajador.datos.rdep_clasificacion == "PENDIENTE" %}<span class="rdep-status pending">Confirmar gerencia</span>
+      {% else %}<span class="rdep-status ok">Relación de dependencia</span>{% endif %}
+     </td>
      <td>$ {{ trabajador.datos.suelSal|default:"0.00" }}</td>
      <td>$ {{ trabajador.datos.apoPerIess|default:"0.00" }}</td>
      <td>{{ trabajador.datos_origen.dias_acumulados|default:"0" }}</td><td>{{ trabajador.datos_origen.filas_iess|default:"1" }}</td>
-     <td>{% if trabajador.revisado %}<span class="rdep-status ok">Revisado</span>{% else %}<span class="rdep-status pending">Pendiente</span>{% endif %}</td>
+     <td>{% if trabajador.datos.rdep_clasificacion == "MANDATARIO" %}<span class="rdep-status pending">Excluido</span>{% elif trabajador.datos.rdep_clasificacion == "PENDIENTE" %}<span class="rdep-status pending">Clasificación pendiente</span>{% elif trabajador.revisado %}<span class="rdep-status ok">Revisado</span>{% else %}<span class="rdep-status pending">Pendiente</span>{% endif %}</td>
      <td><a href="{% url 'rdep_trabajador_editar' ruc=cliente.ruccedcli proceso_id=proceso.pk trabajador_id=trabajador.pk %}" class="rdep-edit">Editar ficha</a></td>
     </tr>
    {% empty %}
-    <tr><td colspan="9">No hay trabajadores importados.</td></tr>
+    <tr><td colspan="10">No hay trabajadores bajo relación de dependencia importados.</td></tr>
    {% endfor %}
    </tbody>
   </table>
@@ -60,7 +75,7 @@
 </div>
 <style>
 .rdep-panel,.rdep-table-card{background:#fff;border:1px solid var(--admin-border);border-radius:12px;margin-top:18px;padding:20px}
-.rdep-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.rdep-stats{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
 .rdep-stats>div{padding:13px;border:1px solid var(--admin-border);border-radius:9px;background:#f9fbfc}
 .rdep-stats small{display:block;color:var(--admin-muted);font-size:11px}
 .rdep-stats strong{display:block;margin-top:6px;font-size:20px;color:var(--admin-dark)}
@@ -85,6 +100,7 @@
 .rdep-status.ok{background:#e8f7ef;color:#176b47}
 .rdep-status.pending{background:#fff5df;color:#946716}
 .rdep-edit{color:#087f8b;font-weight:700;text-decoration:none}
-@media(max-width:760px){.rdep-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.rdep-panel,.rdep-table-card{padding:14px}}
+@media(max-width:900px){.rdep-stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
+ @media(max-width:760px){.rdep-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.rdep-panel,.rdep-table-card{padding:14px}}
 </style>
 {% endblock %}
