@@ -259,6 +259,20 @@ def trabajador_editar(request, ruc, proceso_id, trabajador_id):
             except IntegrityError:
                 messages.error(request, "Ya existe otro trabajador con esa identificación en este proceso.")
 
+    fuentes_pdf = []
+    for fuente in (trabajador.datos_origen or {}).get("fuentes_valores_pdf", []):
+        documento_pdf = (
+            RdepDocumentoPDF.objects.select_related("archivo")
+            .filter(pk=fuente.get("documento_id"), proceso=proceso_obj)
+            .first()
+        )
+        if documento_pdf:
+            fuentes_pdf.append({
+                **fuente,
+                "tipo_label": documento_pdf.get_tipo_documento_display(),
+                "nombre_archivo": documento_pdf.archivo.nombre_original,
+            })
+
     groups = []
     for group in FIELD_GROUPS:
         prepared = []
@@ -279,6 +293,7 @@ def trabajador_editar(request, ruc, proceso_id, trabajador_id):
         "proceso": proceso_obj,
         "trabajador": trabajador,
         "groups": groups,
+        "fuentes_pdf": fuentes_pdf,
     })
 
 
