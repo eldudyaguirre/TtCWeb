@@ -759,6 +759,18 @@ files = [
 ]
 
 [[package]]
+name = "pypdf"
+version = "7.4.0"
+description = "A pure-python PDF library capable of splitting, merging, cropping, and transforming PDF files"
+optional = false
+python-versions = ">=3.9"
+groups = ["main"]
+files = [
+    {file = "pypdf-7.4.0-py3-none-any.whl", hash = "sha256:3a424a03c8eb7fee05a7224b74db97f117b2fadb1627bfdee0cf5b27561492e9"},
+    {file = "pypdf-7.4.0.tar.gz", hash = "sha256:dc7965d25055a11ede1fc1ea5c2a737505c46eb747f702f45b2c696eeaa524ec"},
+]
+
+[[package]]
 name = "python-dotenv"
 version = "1.2.3"
 description = "Read key-value pairs from a .env file and set them as environment variables"
@@ -898,4 +910,4 @@ test = ["pytest", "pytest-cov"]
 [metadata]
 lock-version = "2.1"
 python-versions = "^3.12"
-content-hash = "24076ede47661c2323cc90d149240a1c95ce9b9467586efeb99243a588cf3dbd"
+content-hash = "24202e3c225c9c72c0422e400e90d407a212f62b8950e291dd2ed473807e357e"
