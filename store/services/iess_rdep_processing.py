@@ -194,6 +194,8 @@ def decimal_value(value):
             result = Decimal(text)
         except InvalidOperation as exc:
             raise ValueError(f"Valor monetario no válido: {value}") from exc
+    if not result.is_finite():
+        raise ValueError(f"El valor monetario no es finito: {value}")
     if result < 0:
         raise ValueError(f"El valor monetario no puede ser negativo: {value}")
     if result != result.quantize(CENT):
@@ -357,6 +359,7 @@ def importar_planilla_iess(path, ruc_empleador, anio):
             "ingGravConEsteEmpl": money_text(ingreso_gravado),
             "apoPerIess": money_text(aporte),
             "basImp": money_text(base_imponible),
+            "diasIess": money_text(item["dias"]),
         })
         advertencias = [
             "Revisar apellidos y nombres; la separación automática utiliza los dos primeros términos como apellidos.",
@@ -417,53 +420,105 @@ def validar_empleado(empleado):
         len(identificacion) != 10 or not identificacion.isdigit()
     ):
         errores.append("La cédula debe tener 10 dígitos.")
+
     for label, value in (("Apellidos", empleado.apellidos), ("Nombres", empleado.nombres)):
         clean = _ascii_name(value)
         if len(clean) < 2 or len(clean) > 100:
             errores.append(f"{label}: ingresa entre 2 y 100 letras.")
+        if str(value or "") != clean:
+            errores.append(f"{label}: usa solo letras sin tildes, ñ, símbolos ni espacios dobles.")
+
     datos = empleado.datos or {}
     if not re.fullmatch(r"\d{3}", str(datos.get("estab", ""))):
         errores.append("El código de establecimiento debe tener 3 dígitos.")
-    if datos.get("residenciaTrab") not in {"01", "02"}:
+
+    residencia = datos.get("residenciaTrab")
+    pais = str(datos.get("paisResidencia", ""))
+    convenio = datos.get("aplicaConvenio")
+    if residencia not in {"01", "02"}:
         errores.append("Selecciona la residencia del trabajador.")
-    if not re.fullmatch(r"\d{3}", str(datos.get("paisResidencia", ""))):
+    if not re.fullmatch(r"\d{3}", pais):
         errores.append("El país de residencia debe tener un código de 3 dígitos.")
-    if datos.get("aplicaConvenio") not in {"NA", "NO", "SI"}:
+    elif residencia == "01" and pais != "593":
+        errores.append("Para residencia local, el país debe ser Ecuador (593).")
+    elif residencia == "02" and pais == "593":
+        errores.append("Para residencia en el exterior, selecciona el código del país extranjero.")
+    if convenio not in {"NA", "NO", "SI"}:
         errores.append("Selecciona si aplica convenio de doble imposición.")
+    elif residencia == "01" and convenio != "NA":
+        errores.append("Para residencia local, el convenio de doble imposición debe ser NA.")
+    elif residencia == "02" and convenio == "NA":
+        errores.append("Para residencia en el exterior, indica SI o NO en convenio de doble imposición.")
+
     if datos.get("benGalpg") not in {"NO", "SI"}:
         errores.append("Selecciona el beneficio de Galápagos.")
     if datos.get("enfcatastro") not in {"NO", "SI"}:
         errores.append("Selecciona la condición de enfermedad catastrófica.")
     if datos.get("numCargRebGastPers") not in {"0", "1", "2", "3", "4", "5"}:
         errores.append("El número de cargas familiares debe estar entre 0 y 5.")
-    if datos.get("tipoTrabajDiscap") not in {"01", "02", "03"}:
-        errores.append("La condición de discapacidad debe ser 01, 02 o 03.")
+
+    anio = getattr(getattr(empleado, "declaracion", None), "anio", None)
+    condiciones_discapacidad = {"01", "02", "03"}
+    if anio is not None and int(anio) <= 2023:
+        condiciones_discapacidad.add("04")
+    condicion = datos.get("tipoTrabajDiscap")
+    if condicion not in condiciones_discapacidad:
+        errores.append("La condición de discapacidad debe corresponder al catálogo aplicable al ejercicio fiscal.")
+
+    porcentaje = Decimal("0")
     try:
         porcentaje = Decimal(str(datos.get("porcentajeDiscap", "0")))
-        if porcentaje < 0 or porcentaje > 100:
+        if not porcentaje.is_finite() or porcentaje < 0 or porcentaje > 100:
             errores.append("El porcentaje de discapacidad debe estar entre 0 y 100.")
     except (InvalidOperation, TypeError, ValueError):
         errores.append("El porcentaje de discapacidad no es válido.")
-    if datos.get("tipoTrabajDiscap") == "01" and porcentaje != 0:
+
+    if condicion == "01" and porcentaje != 0:
         errores.append("La condición sin discapacidad debe registrar porcentaje 0.")
-    if datos.get("tipoTrabajDiscap") == "03":
+    if condicion in {"02", "03", "04"}:
+        if porcentaje <= 0:
+            errores.append("Registra el porcentaje de discapacidad de la persona correspondiente.")
         if datos.get("tipIdDiscap") not in {"C", "E", "P"}:
-            errores.append("Selecciona el tipo de identificación de la persona a quien sustituye.")
-        if not str(datos.get("idDiscap", "")).strip():
-            errores.append("Ingresa la identificación de la persona a quien sustituye.")
+            errores.append("Selecciona el tipo de identificación de la persona con discapacidad o a quien representa.")
+        identificacion_discapacidad = str(datos.get("idDiscap", "")).strip().upper()
+        if not 3 <= len(identificacion_discapacidad) <= 13 or not re.fullmatch(
+            r"[A-Z0-9]+", identificacion_discapacidad
+        ):
+            errores.append("La identificación de la persona con discapacidad debe tener entre 3 y 13 caracteres alfanuméricos.")
+        elif datos.get("tipIdDiscap") == "C" and (
+            len(identificacion_discapacidad) != 10
+            or not identificacion_discapacidad.isdigit()
+        ):
+            errores.append("La cédula de la persona con discapacidad debe tener 10 dígitos.")
+
+    if anio == 2022 and datos.get("enfcatastro") == "SI":
+        errores.append("La condición de enfermedad catastrófica no aplica para el ejercicio 2022.")
+    if anio is not None and int(anio) < 2020:
+        try:
+            if decimal_value(datos.get("deduccionTurismo", "0")) != CERO:
+                errores.append("La deducción por turismo no aplica para ejercicios anteriores a 2020.")
+        except ValueError:
+            pass
+
     if datos.get("sisSalNet") not in {"1", "2"}:
         errores.append("Selecciona el sistema de salario neto.")
+
     for field in MONEY_FIELDS:
         try:
             value = decimal_value(datos.get(field, "0"))
             if value < 0:
                 errores.append(f"{FIELD_LABELS.get(field, field)} no puede ser negativo.")
-            if len(str(value).split(".")[-1]) > 2:
-                errores.append(f"{FIELD_LABELS.get(field, field)} admite máximo dos decimales.")
         except ValueError:
             errores.append(f"{FIELD_LABELS.get(field, field)} no contiene un valor numérico válido.")
-    return errores
 
+    try:
+        total = total_gastos_personales(datos)
+        if total >= Decimal("10000000000"):
+            errores.append("El total de gastos personales supera el máximo permitido.")
+    except ValueError:
+        errores.append("Los gastos personales contienen valores no válidos.")
+
+    return errores
 
 def _append_text(parent, tag, value):
     ET.SubElement(parent, tag).text = str(value if value is not None else "")
@@ -493,7 +548,7 @@ def generar_xml_rdep(declaracion, empleados):
             )
             _append_text(empleado_xml, tag, value)
 
-        if datos.get("tipoTrabajDiscap") in {"02", "03"}:
+        if datos.get("tipoTrabajDiscap") in {"02", "03", "04"}:
             _append_text(empleado_xml, "tipIdDiscap", datos.get("tipIdDiscap", "C"))
             _append_text(empleado_xml, "idDiscap", datos.get("idDiscap", ""))
 
