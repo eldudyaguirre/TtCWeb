@@ -22,7 +22,7 @@
       {% for option_value,option_label in field.choices %}<option value="{{ option_value }}" {% if field.value|stringformat:"s" == option_value|stringformat:"s" %}selected{% endif %}>{{ option_label }}</option>{% endfor %}
      </select>
     {% elif field.kind == "text" %}
-     <input id="id_{{ field.key }}" name="{{ field.key }}" type="text" value="{{ field.value }}" maxlength="100" {% if not field.optional %}required{% endif %}>
+     <input id="id_{{ field.key }}" name="{{ field.key }}" type="text" value="{{ field.value }}" maxlength="{{ field.max_length|default:100 }}" {% if not field.optional %}required{% endif %}>
     {% else %}
      <input id="id_{{ field.key }}" name="{{ field.key }}" type="number" min="0" step="{{ field.step|default:'0.01' }}" value="{{ field.value|default:'0.00' }}" {% if not field.optional %}required{% endif %}>
     {% endif %}
