@@ -489,7 +489,7 @@ def subir_pdf(request, ruc, proceso_id):
         messages.success(
             request,
             f"PDF analizado: {datos['descripcion']}, formulario {datos['numero_formulario']}. "
-            f"{datos['total_registros']} filas y total $\{datos['total_extraido']:.2f}. "
+            f"{datos['total_registros']} filas y total USD {datos['total_extraido']:.2f}. "
             "Revisa las coincidencias antes de aplicar.",
         )
         return redirect("rdep_proceso", ruc=ruc, proceso_id=proceso_obj.pk)
