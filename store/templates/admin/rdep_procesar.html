@@ -1,0 +1,33 @@
+{% extends "admin/base.html" %}
+{% block title %}Procesar planillas RDEP | {{ cliente.nomclient }}{% endblock %}
+{% block content %}
+<div class="admin-breadcrumb"><a class="admin-new-client-button admin-back-button" href="{% url 'admin_anexo_archivos' ruc=cliente.ruccedcli modulo='rdep' %}?periodo_rdep={{ anio }}">← Documentación RDEP</a></div>
+<div class="admin-page-header">
+  <div><span class="admin-kicker">RDEP · Preparación de declaración</span><h1>Procesar planillas IESS {{ anio }}</h1><p>{{ cliente.nomclient }} · {{ cliente.ruccedcli }}</p></div>
+</div>
+<section class="admin-card rdep-card">
+  <h2>Archivo consolidado del IESS</h2>
+  {% if archivo_existe %}
+    <p class="rdep-ok">Se encontró una planilla descargada y registrada para el ejercicio {{ anio }}.</p>
+    <dl class="rdep-summary">
+      <div><dt>Archivo</dt><dd>{{ origen }}</dd></div>
+      <div><dt>Tamaño</dt><dd>{{ tamano|filesizeformat }}</dd></div>
+    </dl>
+    {% if declaracion %}
+      <p>Ya existe una declaración en preparación para este periodo con {{ declaracion.total_trabajadores }} trabajadores.</p>
+      <a class="ats-submit rdep-link" href="{% url 'iess_rdep_declaracion' ruc=cliente.ruccedcli declaracion_id=declaracion.pk %}">Abrir declaración</a>
+    {% else %}
+      <p>El sistema leerá la primera hoja, consolidará las filas por identificación y preparará los campos que deberán revisarse individualmente.</p>
+      <form method="post">
+        {% csrf_token %}
+        <button type="submit" class="ats-submit">Procesar planilla y crear borrador RDEP</button>
+      </form>
+    {% endif %}
+  {% else %}
+    <p class="rdep-warning">Todavía no existe una planilla consolidada completada para {{ anio }}. Primero ejecuta la consulta al IESS desde la pantalla de documentación.</p>
+  {% endif %}
+</section>
+<style>
+.rdep-card{max-width:900px;margin-top:22px;padding:24px}.rdep-card h2{margin-top:0}.rdep-ok{color:#176d48}.rdep-warning{padding:14px;background:#fff7e8;border:1px solid #efd5a4;border-radius:8px;color:#76500a}.rdep-summary{display:grid;grid-template-columns:1fr 1fr;gap:12px}.rdep-summary div{padding:12px;background:#f6f8f9;border-radius:8px;min-width:0}.rdep-summary dt{font-size:12px;color:#687782}.rdep-summary dd{margin:5px 0 0;overflow-wrap:anywhere;font-weight:600}.rdep-link{display:inline-flex;text-decoration:none}
+</style>
+{% endblock %}
