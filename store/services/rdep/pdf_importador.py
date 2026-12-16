@@ -9,16 +9,16 @@ from pypdf import PdfReader
 
 
 AMOUNT_RE = re.compile(
-    r"(?<!\\d)(?:\\d{1,3}(?:\\.\\d{3})+|\\d+),\\d{2,4}(?!\\d)"
+    r"(?<!\d)(?:\d{1,3}(?:\.\d{3})+|\d+),\d{2,4}(?!\d)"
 )
-ROW_RE = re.compile(r"^\\s*\\d{1,3}\\s+(?P<ident>\\d{10})\\b(?P<rest>.*)$")
-FORM_RE = re.compile(r"FORMULARIO\\s*N[°ºO]?\\s*([A-Z]{2}\\d+)", re.IGNORECASE)
-RUC_RE = re.compile(r"R\\.?\\s*U\\.?\\s*C\\.?\\s*:\\s*(\\d{13})", re.IGNORECASE)
+ROW_RE = re.compile(r"^\s*\d{1,3}\s+(?P<ident>\d{10})\b(?P<rest>.*)$")
+FORM_RE = re.compile(r"FORMULARIO\s*N[°ºO]?\s*([A-Z]{2}\d+)", re.IGNORECASE)
+RUC_RE = re.compile(r"R\.?\s*U\.?\s*C\.?\s*:\s*(\d{13})", re.IGNORECASE)
 PERIOD_RE = re.compile(
-    r"Per[ií]odo\\s+Reportado\\s*:\\s*([0-9/\\s-]{15,50})",
+    r"Per[ií]odo\s+Reportado\s*:\s*([0-9/\s-]{15,50})",
     re.IGNORECASE,
 )
-TOTAL_RE = re.compile(r"Total\\s+General", re.IGNORECASE)
+TOTAL_RE = re.compile(r"Total\s+General", re.IGNORECASE)
 
 FORM_TYPES = {
     "DT": {
@@ -53,8 +53,8 @@ def _periodo(text):
     match = PERIOD_RE.search(text)
     if not match:
         raise ValueError("No se encontró el campo 'Período Reportado' en el PDF.")
-    compact = re.sub(r"\\s+", "", match.group(1))
-    dates = re.fullmatch(r"(\\d{2}/\\d{2}/\\d{4})-(\\d{2}/\\d{2}/\\d{4})", compact)
+    compact = re.sub(r"\s+", "", match.group(1))
+    dates = re.fullmatch(r"(\d{2}/\d{2}/\d{4})-(\d{2}/\d{2}/\d{4})", compact)
     if not dates:
         raise ValueError(f"No se pudo interpretar el período reportado: {match.group(1)!r}.")
     try:
@@ -85,7 +85,7 @@ def parsear_documento_rdep_pdf(pdf_bytes):
     except Exception as exc:
         raise ValueError(f"No se pudo leer el PDF: {exc}") from exc
 
-    text = "\\n".join(pages).replace("\\u00a0", " ")
+    text = "\n".join(pages).replace("\u00a0", " ")
     form_match = FORM_RE.search(text)
     ruc_match = RUC_RE.search(text)
     if not form_match:
@@ -99,13 +99,13 @@ def parsear_documento_rdep_pdf(pdf_bytes):
     if not tipo:
         raise ValueError(f"El formulario {formulario} no corresponde a DT, DC o UT.")
 
-    estado_match = re.search(r"Estado\\s+Actual\\s*:\\s*([A-Z])", text, re.IGNORECASE)
+    estado_match = re.search(r"Estado\s+Actual\s*:\s*([A-Z])", text, re.IGNORECASE)
     if not estado_match or estado_match.group(1).upper() != "R":
         estado = estado_match.group(1).upper() if estado_match else "NO IDENTIFICADO"
         raise ValueError(
             f"El formulario {formulario} no está en estado Registrado (estado detectado: {estado})."
         )
-    if not re.search(r"Proceso\\s+Registrado", text, re.IGNORECASE):
+    if not re.search(r"Proceso\s+Registrado", text, re.IGNORECASE):
         raise ValueError(f"El formulario {formulario} no contiene la constancia 'Proceso Registrado'.")
 
     periodo_desde, periodo_hasta = _periodo(text)
@@ -129,11 +129,11 @@ def parsear_documento_rdep_pdf(pdf_bytes):
                 )
             importe = _decimal_ecuatoriano(importes[-1])
             resto = row_match.group("rest")
-            ocupacion = re.search(r"\\b\\d{13}\\b", resto)
-            nombre_pdf = (resto[:ocupacion.start()] if ocupacion else resto).strip(" \\t-")
+            ocupacion = re.search(r"\b\d{13}\b", resto)
+            nombre_pdf = (resto[:ocupacion.start()] if ocupacion else resto).strip(" \t-")
             filas.append({
                 "identificacion": identificacion,
-                "nombre_pdf": re.sub(r"\\s+", " ", nombre_pdf).strip(),
+                "nombre_pdf": re.sub(r"\s+", " ", nombre_pdf).strip(),
                 "importe": format(importe, ".2f"),
                 "pagina": pagina,
             })
