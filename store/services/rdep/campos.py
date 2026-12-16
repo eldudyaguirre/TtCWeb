@@ -2,6 +2,22 @@
 
 FIELD_GROUPS = [
     {
+        "title": "Clasificación laboral RDEP",
+        "fields": [
+            {
+                "key": "rdep_clasificacion",
+                "label": "Clasificación del cargo de gerencia",
+                "kind": "select",
+                "choices": [
+                    ("PENDIENTE", "Pendiente de confirmar"),
+                    ("DEPENDENCIA", "Trabajador bajo relación de dependencia: incluir"),
+                    ("MANDATARIO", "Mandatario con poder general: excluir del RDEP"),
+                ],
+                "internal": True,
+            },
+        ],
+    },
+    {
         "title": "Datos del trabajador",
         "fields": [
             {"key":"benGalpg","label":"Beneficio de Galápagos","kind":"select","choices":[("NO","No"),("SI","Sí")]},
@@ -86,4 +102,4 @@ MONEY_XML_ORDER = [
     "valRetAsuOtrosEmpls", "valImpAsuEsteEmpl", "valRet",
 ]
 ALL_XML_FIELDS = EMPLOYEE_XML_ORDER + MONEY_XML_ORDER
-INTERNAL_FIELDS = {"totalGastosPers"}
+INTERNAL_FIELDS = {"totalGastosPers", "rdep_clasificacion"}
