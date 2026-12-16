@@ -146,7 +146,7 @@
  </div>
  <div class="rdep-table-wrap">
   <table class="rdep-table">
-   <thead><tr><th>#</th><th>Identificación</th><th>Trabajador</th><th>Clasificación RDEP</th><th>Sueldo</th><th>Aporte IESS</th><th>Días IESS</th><th>Filas</th><th>Revisión</th><th></th></tr></thead>
+   <thead><tr><th>#</th><th>Identificación</th><th>Trabajador</th><th>Clasificación RDEP</th><th>Sueldo</th><th>Décimo XIII</th><th>Décimo XIV</th><th>Utilidades</th><th>Aporte IESS</th><th>Días IESS</th><th>Filas</th><th>Revisión</th><th></th></tr></thead>
    <tbody>
    {% for trabajador in trabajadores %}
     <tr>
@@ -161,13 +161,16 @@
       {% else %}<span class="rdep-status ok">Relación de dependencia</span>{% endif %}
      </td>
      <td>$ {{ trabajador.datos.suelSal|default:"0.00" }}</td>
+     <td>$ {{ trabajador.datos.decimTer|default:"0.00" }}</td>
+     <td>$ {{ trabajador.datos.decimCuar|default:"0.00" }}</td>
+     <td>$ {{ trabajador.datos.partUtil|default:"0.00" }}</td>
      <td>$ {{ trabajador.datos.apoPerIess|default:"0.00" }}</td>
      <td>{{ trabajador.datos_origen.dias_acumulados|default:"0" }}</td><td>{{ trabajador.datos_origen.filas_iess|default:"1" }}</td>
      <td>{% if trabajador.datos.rdep_clasificacion == "MANDATARIO" %}<span class="rdep-status pending">Excluido</span>{% elif trabajador.datos.rdep_clasificacion == "PENDIENTE" %}<span class="rdep-status pending">Clasificación pendiente</span>{% elif trabajador.revisado %}<span class="rdep-status ok">Revisado</span>{% else %}<span class="rdep-status pending">Pendiente</span>{% endif %}</td>
      <td><a href="{% url 'rdep_trabajador_editar' ruc=cliente.ruccedcli proceso_id=proceso.pk trabajador_id=trabajador.pk %}" class="rdep-edit">Editar ficha</a></td>
     </tr>
    {% empty %}
-    <tr><td colspan="10">No hay trabajadores bajo relación de dependencia importados.</td></tr>
+    <tr><td colspan="13">No hay trabajadores bajo relación de dependencia importados.</td></tr>
    {% endfor %}
    </tbody>
   </table>
