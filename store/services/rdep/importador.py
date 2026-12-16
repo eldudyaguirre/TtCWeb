@@ -44,7 +44,7 @@ def clean_identifier(value):
     text = str(value).strip()
     if text.endswith(".0") and text[:-2].isdigit():
         text = text[:-2]
-    return re.sub(r"\\s+", "", text)
+    return "".join(text.split())
 
 def plain_name(value):
     text = unicodedata.normalize("NFKD", str(value or ""))
