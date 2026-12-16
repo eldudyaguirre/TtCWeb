@@ -72,8 +72,10 @@
     </div>
    </div>
    <div class="rdep-pdf-summary">
-    <span><strong>{{ documento.filas_coincidentes }}</strong> coincidencias con RDEP</span>
-    <span><strong>{{ documento.filas_sin_coincidencia }}</strong> sin coincidencia o excluidas</span>
+    <span><strong>{{ documento.filas_coincidentes }}</strong> coincidencias de identificación</span>
+    <span><strong>{{ documento.filas_aplicables }}</strong> aptas para aplicar</span>
+    <span><strong>{{ documento.filas_pendientes_clasificacion }}</strong> gerencias por clasificar</span>
+    <span><strong>{{ documento.filas_sin_coincidencia }}</strong> sin coincidencia</span>
     <span><strong>$ {{ documento.total_extraido|floatformat:2 }}</strong> total leído de las filas</span>
     <a href="{% url 'rdep_pdf_descargar' ruc=cliente.ruccedcli proceso_id=proceso.pk documento_id=documento.pk %}" target="_blank">Ver PDF original</a>
    </div>
@@ -94,6 +96,9 @@
     </table>
    </div>
    {% if documento.estado == "PENDIENTE" %}
+   {% if documento.filas_pendientes_clasificacion %}
+   <p class="rdep-period-warning">Primero clasifica los cargos de gerencia que aparecen en este formulario. No se aplicará ningún importe mientras existan trabajadores con clasificación pendiente.</p>
+   {% endif %}
    <form method="post" action="{% url 'rdep_pdf_aplicar' ruc=cliente.ruccedcli proceso_id=proceso.pk documento_id=documento.pk %}" class="rdep-pdf-apply">
     {% csrf_token %}
     <div class="rdep-pdf-apply-controls">
