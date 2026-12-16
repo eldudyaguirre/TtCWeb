@@ -15,6 +15,7 @@ from . import usuarios_cliente_admin_views
 from . import cobranza_cliente_views
 from . import cobranza_general_views
 from . import iess_rdep_views
+from . import rdep_views
 from . import iess_decimo_tercero_views
 
 
@@ -55,6 +56,11 @@ urlpatterns = [
     path('totalcounts/cambiar-contrasena/', admin_views.admin_cambiar_contrasena, name='admin_cambiar_contrasena'),
     path('totalcounts/workers/', admin_views.admin_workers, name='admin_workers'),
     path('totalcounts/clientes/<str:ruc>/documentacion/anexos/rdep/iess/iniciar/', iess_rdep_views.iniciar_consulta, name='iess_rdep_iniciar'),
+    path('totalcounts/clientes/<str:ruc>/documentacion/anexos/rdep/procesar/', rdep_views.procesar, name='rdep_procesar'),
+    path('totalcounts/clientes/<str:ruc>/documentacion/anexos/rdep/proceso/<int:proceso_id>/', rdep_views.proceso, name='rdep_proceso'),
+    path('totalcounts/clientes/<str:ruc>/documentacion/anexos/rdep/proceso/<int:proceso_id>/trabajador/<int:trabajador_id>/', rdep_views.trabajador_editar, name='rdep_trabajador_editar'),
+    path('totalcounts/clientes/<str:ruc>/documentacion/anexos/rdep/proceso/<int:proceso_id>/generar/', rdep_views.generar, name='rdep_generar'),
+    path('totalcounts/clientes/<str:ruc>/documentacion/anexos/rdep/proceso/<int:proceso_id>/descargar/', rdep_views.descargar_zip, name='rdep_descargar_zip'),
     path('totalcounts/parametros/', parametros_admin_views.admin_parametros, name='admin_parametros'),
     path('totalcounts/cobranza/', cobranza_general_views.admin_cobranza_general, name='admin_cobranza_general'),
     path('totalcounts/cobranza/prefacturacion-mensual/preview/', cobranza_general_views.admin_prefacturacion_mensual_previsualizar, name='admin_prefacturacion_mensual_previsualizar'),

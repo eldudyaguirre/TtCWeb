@@ -21,6 +21,24 @@
  {% for job in trabajos_iess %}<tr data-iess-estado="{{ job.estado }}"><td>{{ job.anio }}</td><td>{{ job.get_estado_display }}</td><td>{{ job.mensaje|default:"En espera" }}{% if job.error_detalle %}<small>{{ job.error_detalle }}</small>{% endif %}</td><td>{{ job.creado_en|date:"d/m/Y H:i" }}</td></tr>{% endfor %}
  </tbody></table></div>
  {% endif %}
+ {% if trabajo_iess_completado %}
+ <div style="margin-top:20px;padding:16px;border:1px solid var(--admin-border);border-radius:10px">
+  <h3 style="margin:0 0 8px">Procesar planillas descargadas</h3>
+  <p style="font-size:12px;color:var(--admin-muted);margin:0 0 14px">El Excel consolidado del IESS para {{ anio_rdep_seleccionado }} está listo. Se agruparán las planillas por identificación y se preparará una ficha editable por trabajador.</p>
+  <form method="post" action="{% url 'rdep_procesar' ruc=cliente.ruccedcli %}" style="display:flex;align-items:end;gap:12px;flex-wrap:wrap">
+   {% csrf_token %}
+   <input type="hidden" name="anio" value="{{ anio_rdep_seleccionado }}">
+   <div class="ats-field" style="min-width:220px"><label for="rdep-sbu">Salario básico unificado del ejercicio</label><input id="rdep-sbu" name="salario_basico" type="number" min="0" step="0.01" value="0.00" required><small>Se utiliza como referencia para el cálculo inicial del décimo cuarto. Puedes corregir cada valor en la revisión.</small></div>
+   <button type="submit" class="ats-submit"><i class="fi fi-rr-calculator"></i> Procesar Excel y crear borrador</button>
+  </form>
+ </div>
+ {% endif %}
+ {% if proceso_rdep %}
+ <div style="margin-top:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+  <p style="margin:0;font-size:13px">Proceso RDEP {{ proceso_rdep.anio }}: <strong>{{ proceso_rdep.get_estado_display }}</strong></p>
+  <a class="ats-filter-button" href="{% url 'rdep_proceso' ruc=cliente.ruccedcli proceso_id=proceso_rdep.pk %}" style="text-decoration:none">Abrir revisión de trabajadores</a>
+ </div>
+ {% endif %}
 </section>
 <script>
 (function(){

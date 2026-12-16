@@ -1,0 +1,64 @@
+{% extends "admin/base.html" %}
+{% block title %}Editar trabajador RDEP | {{ cliente.nomclient }}{% endblock %}
+{% block content %}
+<div class="admin-breadcrumb"><a class="admin-new-client-button admin-back-button" href="{% url 'rdep_proceso' ruc=cliente.ruccedcli proceso_id=proceso.pk %}">← Volver a revisión RDEP</a></div>
+<div class="admin-page-header">
+ <div><span class="admin-kicker">RDEP · {{ proceso.anio }} · Trabajador {{ trabajador.orden }}</span><h1>{{ trabajador.apellidos }} {{ trabajador.nombres }}</h1><p>Identificación: {{ trabajador.identificacion }} · {{ cliente.nomclient }}</p></div>
+</div>
+{% if trabajador.observaciones %}
+<div class="rdep-warning"><strong>Observaciones de importación</strong><ul>{% for item in trabajador.observaciones %}<li>{{ item }}</li>{% endfor %}</ul></div>
+{% endif %}
+<div class="rdep-warning" style="margin-top:12px"><strong>Revisión tributaria obligatoria:</strong> el sistema no calcula automáticamente el impuesto a la renta causado, las rebajas, retenciones ni todas las exoneraciones. Confirma la base imponible y los valores con nómina, Formulario 107 y soportes del ejercicio antes de marcar esta ficha como revisada.</div>
+<form method="post" class="admin-card rdep-edit-form">
+ {% csrf_token %}
+ {% for group in groups %}
+ <section class="rdep-field-group">
+  <h2>{{ group.title }}</h2>
+  <div class="rdep-fields">
+   {% for field in group.fields %}
+   <div class="rdep-field">
+    <label for="id_{{ field.key }}">{{ field.label }}{% if not field.optional %}<span aria-hidden="true"> *</span>{% endif %}</label>
+    {% if field.kind == "select" %}
+     <select id="id_{{ field.key }}" name="{{ field.key }}" {% if not field.optional %}required{% endif %}>
+      {% for option_value,option_label in field.choices %}<option value="{{ option_value }}" {% if field.value|stringformat:"s" == option_value|stringformat:"s" %}selected{% endif %}>{{ option_label }}</option>{% endfor %}
+     </select>
+    {% elif field.kind == "text" %}
+     <input id="id_{{ field.key }}" name="{{ field.key }}" type="text" value="{{ field.value }}" maxlength="{{ field.max_length|default:100 }}" {% if not field.optional %}required{% endif %}>
+    {% else %}
+     <input id="id_{{ field.key }}" name="{{ field.key }}" type="number" min="0" step="{{ field.step|default:'0.01' }}" value="{{ field.value|default:'0.00' }}" {% if not field.optional %}required{% endif %}>
+    {% endif %}
+    {% if field.internal %}<small>Este dato se conserva para el cálculo/revisión, pero no se agrega como etiqueta independiente al XML.</small>{% endif %}
+   </div>
+   {% endfor %}
+  </div>
+ </section>
+ {% endfor %}
+ <div class="rdep-review-check">
+  <label><input type="checkbox" name="revisado" {% if trabajador.revisado %}checked{% endif %}> Confirmo que revisé los datos de este trabajador y que están listos para incluirse en el XML.</label>
+ </div>
+ <div class="rdep-form-actions">
+  <a class="rdep-cancel" href="{% url 'rdep_proceso' ruc=cliente.ruccedcli proceso_id=proceso.pk %}">Cancelar</a>
+  <button type="submit" class="rdep-save">Guardar ficha</button>
+ </div>
+</form>
+<style>
+.rdep-warning{background:#fff8e8;border:1px solid #f0dfae;border-radius:8px;padding:12px 16px;color:#775411;font-size:12px}
+.rdep-warning ul{margin:6px 0 0;padding-left:20px}
+.rdep-edit-form{margin-top:18px;padding:22px}
+.rdep-field-group{border-bottom:1px solid var(--admin-border);padding:0 0 22px;margin:0 0 22px}
+.rdep-field-group h2{font-size:17px;margin:0 0 16px}
+.rdep-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.rdep-field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.rdep-field label{font-size:12px;font-weight:650;color:var(--admin-dark)}
+.rdep-field label span{color:#b34e35}
+.rdep-field input,.rdep-field select{width:100%;box-sizing:border-box;border:1px solid var(--admin-border);border-radius:8px;padding:10px;background:#fff;color:var(--admin-dark);font:inherit;font-size:13px}
+.rdep-field small{font-size:10px;line-height:1.4;color:var(--admin-muted)}
+.rdep-review-check{background:#f5f9fa;border:1px solid var(--admin-border);border-radius:8px;padding:13px;font-size:12px}
+.rdep-review-check label{display:flex;align-items:flex-start;gap:9px}
+.rdep-form-actions{display:flex;justify-content:flex-end;align-items:center;gap:12px;margin-top:18px}
+.rdep-cancel{color:var(--admin-muted);font-size:13px;text-decoration:none}
+.rdep-save{border:0;border-radius:8px;background:#138b98;color:#fff;padding:12px 18px;font-size:13px;font-weight:700;cursor:pointer}
+@media(max-width:850px){.rdep-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.rdep-fields{grid-template-columns:1fr}.rdep-edit-form{padding:14px}}
+</style>
+{% endblock %}

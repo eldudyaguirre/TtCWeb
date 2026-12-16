@@ -1,0 +1,66 @@
+from django.db import models
+
+
+class RdepProceso(models.Model):
+    class Estado(models.TextChoices):
+        BORRADOR = "BORRADOR", "En revisión"
+        XML_GENERADO = "XML_GENERADO", "XML generado"
+
+    cliente = models.ForeignKey(
+        "store.Cliente",
+        on_delete=models.PROTECT,
+        db_column="cliente_ruc",
+        related_name="rdep_procesos",
+    )
+    anio = models.PositiveSmallIntegerField()
+    fuente_relativa = models.CharField(max_length=500)
+    fuente_sha256 = models.CharField(max_length=64)
+    salario_basico = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    tipo_empleador = models.CharField(max_length=20, default="PRIVADO_MIXTO")
+    ente_seg_social = models.CharField(max_length=20, default="IESS")
+    estado = models.CharField(max_length=20, choices=Estado.choices, default=Estado.BORRADOR)
+    zip_relativo = models.CharField(max_length=600, blank=True)
+    xml_nombre = models.CharField(max_length=255, blank=True)
+    validaciones = models.JSONField(default=dict, blank=True)
+    creado_en = models.DateTimeField(auto_now_add=True)
+    actualizado_en = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "rdep_procesos"
+        ordering = ["-creado_en"]
+        indexes = [models.Index(fields=["cliente", "anio"], name="idx_rdep_proc_cli_anio")]
+
+    def __str__(self):
+        return f"RDEP {self.cliente_id} - {self.anio} ({self.estado})"
+
+
+class RdepTrabajador(models.Model):
+    proceso = models.ForeignKey(
+        RdepProceso,
+        on_delete=models.CASCADE,
+        related_name="trabajadores",
+    )
+    orden = models.PositiveIntegerField(default=0)
+    identificacion = models.CharField(max_length=13)
+    tipo_identificacion = models.CharField(max_length=1, default="C")
+    apellidos = models.CharField(max_length=100)
+    nombres = models.CharField(max_length=100)
+    datos = models.JSONField(default=dict, blank=True)
+    datos_origen = models.JSONField(default=dict, blank=True)
+    observaciones = models.JSONField(default=list, blank=True)
+    revisado = models.BooleanField(default=False)
+    actualizado_en = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "rdep_trabajadores"
+        ordering = ["orden", "apellidos", "nombres"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["proceso", "identificacion"],
+                name="uq_rdep_trabajador_proceso_id",
+            )
+        ]
+        indexes = [models.Index(fields=["proceso", "revisado"], name="idx_rdep_trab_proc_rev")]
+
+    def __str__(self):
+        return f"{self.identificacion} - {self.apellidos} {self.nombres}"
