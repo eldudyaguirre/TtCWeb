@@ -421,6 +421,13 @@ def subir_pdf(request, ruc, proceso_id):
         if RdepDocumentoPDF.objects.filter(proceso=proceso_obj, sha256=sha).exists():
             raise ValueError("Este mismo PDF ya fue cargado en este proceso RDEP.")
         datos = parsear_documento_rdep_pdf(pdf_bytes)
+        if RdepDocumentoPDF.objects.filter(
+            proceso=proceso_obj,
+            numero_formulario=datos["numero_formulario"],
+        ).exists():
+            raise ValueError(
+                f"El formulario {datos['numero_formulario']} ya fue importado en este proceso."
+            )
         ruc_cliente = "".join(str(cliente.ruccedcli).split())
         if datos["ruc_declarado"] != ruc_cliente:
             raise ValueError(
@@ -434,6 +441,7 @@ def subir_pdf(request, ruc, proceso_id):
             / "rdep"
             / str(proceso_obj.anio)
             / "pdf_origen"
+            / f"proceso_{proceso_obj.pk}"
         )
         carpeta.mkdir(parents=True, exist_ok=True)
         nombre_base = re.sub(r"[^A-Za-z0-9_-]+", "_", Path(uploaded.name).stem)[:90] or "declaracion"
@@ -445,6 +453,7 @@ def subir_pdf(request, ruc, proceso_id):
             / "rdep"
             / str(proceso_obj.anio)
             / "pdf_origen"
+            / f"proceso_{proceso_obj.pk}"
             / nombre_fisico
         ).as_posix()
         destino.write_bytes(pdf_bytes)
