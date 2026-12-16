@@ -39,20 +39,21 @@
 <section class="admin-card rdep-panel" style="margin-top:18px">
   <div class="rdep-heading"><div><h2>Detalle por trabajador</h2><p>Abre cada ficha, confirma los valores y marca el registro como revisado.</p></div><div class="rdep-progress">{{ filas|length }} registros</div></div>
   <div class="ats-table-wrap"><table class="ats-table">
-    <thead><tr><th>#</th><th>Identificación</th><th>Trabajador</th><th>Ingresos gravados</th><th>Aporte IESS</th><th>Gastos personales</th><th>Revisión</th><th></th></tr></thead>
+    <thead><tr><th>#</th><th>Identificación</th><th>Trabajador</th><th>Días IESS</th><th>Ingresos gravados</th><th>Aporte IESS</th><th>Gastos personales</th><th>Revisión</th><th></th></tr></thead>
     <tbody>
     {% for fila in filas %}
       <tr>
         <td>{{ fila.empleado.orden }}</td>
         <td>{{ fila.empleado.identificacion }}</td>
         <td><strong>{{ fila.empleado.apellidos }} {{ fila.empleado.nombres }}</strong>{% if fila.empleado.observaciones %}<small>{{ fila.empleado.observaciones|length }} observaciones para revisar</small>{% endif %}</td>
+        <td>{{ fila.empleado.datos.diasIess }}</td>
         <td>{{ fila.empleado.datos.ingGravConEsteEmpl }}</td>
         <td>{{ fila.empleado.datos.apoPerIess }}</td>
         <td>{{ fila.total_gastos }}</td>
         <td>{% if fila.empleado.revisado and not fila.errores %}<span class="rdep-pill ok">Revisado</span>{% elif fila.errores %}<span class="rdep-pill bad">{{ fila.errores|length }} errores</span>{% else %}<span class="rdep-pill pending">Pendiente</span>{% endif %}</td>
         <td><a class="rdep-edit" href="{% url 'iess_rdep_empleado_editar' ruc=cliente.ruccedcli declaracion_id=declaracion.pk empleado_id=fila.empleado.pk %}">Editar ficha</a></td>
       </tr>
-      {% if fila.errores %}<tr><td colspan="8"><div class="rdep-errors">{% for error in fila.errores %}<div>• {{ error }}</div>{% endfor %}</div></td></tr>{% endif %}
+      {% if fila.errores %}<tr><td colspan="9"><div class="rdep-errors">{% for error in fila.errores %}<div>• {{ error }}</div>{% endfor %}</div></td></tr>{% endif %}
     {% empty %}
       <tr><td colspan="8">No hay trabajadores importados.</td></tr>
     {% endfor %}
