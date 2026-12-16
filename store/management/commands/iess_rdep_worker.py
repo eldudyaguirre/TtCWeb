@@ -684,7 +684,7 @@ class Command(BaseCommand):
         html_path.write_text(page.content(), encoding="utf-8")
         page.screenshot(path=str(screenshot_path), full_page=True)
         controles = page.locator("input, button, a, select").evaluate_all(
-            """els => els.map((e, i) => ({
+            r"""els => els.map((e, i) => ({
                 index: i,
                 tag: e.tagName,
                 id: e.id || "",
