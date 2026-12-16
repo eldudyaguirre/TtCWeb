@@ -1,0 +1,87 @@
+{% extends "admin/base.html" %}
+{% block title %}Revisión RDEP {{ declaracion.anio }} | {{ cliente.nomclient }}{% endblock %}
+{% block content %}
+<div class="admin-breadcrumb"><a class="admin-new-client-button admin-back-button" href="{% url 'admin_anexo_archivos' ruc=cliente.ruccedcli modulo='rdep' %}?periodo_rdep={{ declaracion.anio }}">← Documentación RDEP</a></div>
+<div class="admin-page-header">
+  <div><span class="admin-kicker">RDEP · Ejercicio fiscal {{ declaracion.anio }}</span><h1>Revisión de trabajadores</h1><p>{{ cliente.nomclient }} · {{ cliente.ruccedcli }}</p></div>
+  <span class="admin-report-count">{{ declaracion.total_trabajadores }} trabajadores</span>
+</div>
+<div class="rdep-grid">
+  <section class="admin-card rdep-panel">
+    <h2>Cabecera del anexo</h2>
+    <form method="post" class="rdep-header-form">
+      {% csrf_token %}
+      <input type="hidden" name="accion" value="guardar_cabecera">
+      <label>Tipo de empleador
+        <select name="tipo_empleador">
+          {% for value,label in tipo_empleador_opciones %}<option value="{{ value }}" {% if declaracion.tipo_empleador == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Ente de seguridad social
+        <select name="ente_seg_social">
+          {% for value,label in ente_opciones %}<option value="{{ value }}" {% if declaracion.ente_seg_social == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </label>
+      <button class="ats-filter-button" type="submit">Guardar cabecera</button>
+    </form>
+    <p class="rdep-muted">El esquema XML será el formato vigente del SRI para todos los ejercicios fiscales.</p>
+  </section>
+  <section class="admin-card rdep-panel">
+    <h2>Resultado de importación</h2>
+    <div class="rdep-stats">
+      <div><strong>{{ declaracion.resumen_importacion.filas_leidas|default:0 }}</strong><span>Filas leídas</span></div>
+      <div><strong>{{ declaracion.resumen_importacion.filas_consolidadas|default:0 }}</strong><span>Filas consolidadas</span></div>
+      <div><strong>{{ declaracion.total_trabajadores }}</strong><span>Trabajadores únicos</span></div>
+    </div>
+    <p class="rdep-muted">Origen: {{ declaracion.archivo_origen }}</p>
+  </section>
+</div>
+<section class="admin-card rdep-panel" style="margin-top:18px">
+  <div class="rdep-heading"><div><h2>Detalle por trabajador</h2><p>Abre cada ficha, confirma los valores y marca el registro como revisado.</p></div><div class="rdep-progress">{{ filas|length }} registros</div></div>
+  <div class="ats-table-wrap"><table class="ats-table">
+    <thead><tr><th>#</th><th>Identificación</th><th>Trabajador</th><th>Ingresos gravados</th><th>Aporte IESS</th><th>Gastos personales</th><th>Revisión</th><th></th></tr></thead>
+    <tbody>
+    {% for fila in filas %}
+      <tr>
+        <td>{{ fila.empleado.orden }}</td>
+        <td>{{ fila.empleado.identificacion }}</td>
+        <td><strong>{{ fila.empleado.apellidos }} {{ fila.empleado.nombres }}</strong>{% if fila.empleado.observaciones %}<small>{{ fila.empleado.observaciones|length }} observaciones para revisar</small>{% endif %}</td>
+        <td>{{ fila.empleado.datos.ingGravConEsteEmpl }}</td>
+        <td>{{ fila.empleado.datos.apoPerIess }}</td>
+        <td>{{ fila.total_gastos }}</td>
+        <td>{% if fila.empleado.revisado and not fila.errores %}<span class="rdep-pill ok">Revisado</span>{% elif fila.errores %}<span class="rdep-pill bad">{{ fila.errores|length }} errores</span>{% else %}<span class="rdep-pill pending">Pendiente</span>{% endif %}</td>
+        <td><a class="rdep-edit" href="{% url 'iess_rdep_empleado_editar' ruc=cliente.ruccedcli declaracion_id=declaracion.pk empleado_id=fila.empleado.pk %}">Editar ficha</a></td>
+      </tr>
+      {% if fila.errores %}<tr><td colspan="8"><div class="rdep-errors">{% for error in fila.errores %}<div>• {{ error }}</div>{% endfor %}</div></td></tr>{% endif %}
+    {% empty %}
+      <tr><td colspan="8">No hay trabajadores importados.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+<section class="admin-card rdep-panel rdep-emit" style="margin-top:18px">
+  <div><h2>Generar XML y ZIP</h2><p>La emisión exige que todos los trabajadores estén revisados y pasen las validaciones locales. El ZIP debe verificarse con el programa oficial RDEP del SRI antes de presentarlo.</p></div>
+  <div class="rdep-checks">
+    <span class="{% if todos_revisados %}good{% else %}wait{% endif %}">{% if todos_revisados %}Todos revisados{% else %}Hay trabajadores pendientes de revisar{% endif %}</span>
+    <span class="{% if todos_validos %}good{% else %}wait{% endif %}">{% if todos_validos %}Validaciones locales correctas{% else %}Hay validaciones por corregir{% endif %}</span>
+  </div>
+  {% if puede_generar %}
+    <form method="post" action="{% url 'iess_rdep_generar_xml' ruc=cliente.ruccedcli declaracion_id=declaracion.pk %}">
+      {% csrf_token %}
+      <button class="ats-submit" type="submit">Generar XML vigente y ZIP</button>
+    </form>
+  {% else %}
+    <button class="ats-submit" type="button" disabled>Completa la revisión para generar</button>
+  {% endif %}
+  {% if declaracion.estado == "XML_GENERADO" %}
+    <div class="rdep-downloads">
+      <a href="{% url 'iess_rdep_descargar' ruc=cliente.ruccedcli declaracion_id=declaracion.pk tipo='zip' %}">Descargar ZIP para validar en SRI</a>
+      <a href="{% url 'iess_rdep_descargar' ruc=cliente.ruccedcli declaracion_id=declaracion.pk tipo='xml' %}">Descargar XML individual</a>
+      <span>Generado: {{ declaracion.actualizado_en|date:"d/m/Y H:i" }}</span>
+    </div>
+  {% endif %}
+</section>
+<style>
+.rdep-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:20px}.rdep-panel{padding:20px;min-width:0}.rdep-panel h2{font-size:17px;margin:0 0 12px}.rdep-header-form{display:flex;gap:12px;align-items:end;flex-wrap:wrap}.rdep-header-form label{display:flex;flex-direction:column;gap:6px;min-width:180px;font-size:12px;font-weight:600}.rdep-header-form select{padding:10px;border:1px solid var(--admin-border);border-radius:8px}.rdep-muted{font-size:12px;color:var(--admin-muted);line-height:1.5}.rdep-stats{display:flex;gap:14px;flex-wrap:wrap}.rdep-stats div{background:#f6f8f9;padding:12px 16px;border-radius:8px;display:flex;flex-direction:column}.rdep-stats strong{font-size:20px}.rdep-stats span{font-size:11px;color:var(--admin-muted)}.rdep-heading{display:flex;justify-content:space-between;gap:12px;align-items:start}.rdep-heading h2{margin:0}.rdep-heading p{font-size:12px;color:var(--admin-muted)}.rdep-progress{white-space:nowrap;font-size:12px;color:var(--admin-muted)}.rdep-pill{display:inline-block;border-radius:20px;padding:5px 9px;font-size:11px;font-weight:700}.rdep-pill.ok,.rdep-checks .good{background:#e9f7ef;color:#176d48}.rdep-pill.bad{background:#fff0f0;color:#a52d2d}.rdep-pill.pending,.rdep-checks .wait{background:#fff7e8;color:#81570d}.rdep-edit,.rdep-downloads a{color:#078b9a;font-weight:700;text-decoration:none}.rdep-errors{white-space:normal;color:#a52d2d;font-size:12px;background:#fff7f7;padding:10px}.rdep-emit{display:flex;flex-direction:column;gap:14px}.rdep-emit p{font-size:12px;color:var(--admin-muted);max-width:850px}.rdep-checks{display:flex;gap:10px;flex-wrap:wrap}.rdep-checks span{padding:7px 10px;border-radius:20px;font-size:11px;font-weight:700}.rdep-downloads{display:flex;gap:18px;flex-wrap:wrap;align-items:center}.rdep-downloads span{font-size:11px;color:var(--admin-muted)}@media(max-width:760px){.rdep-grid{grid-template-columns:1fr}}
+</style>
+{% endblock %}
