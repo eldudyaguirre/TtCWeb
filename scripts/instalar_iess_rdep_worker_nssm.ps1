@@ -63,9 +63,10 @@ if (-not $chromiumExe) {
 $BrowserRootAnterior = $env:PLAYWRIGHT_BROWSERS_PATH
 try {
     $env:PLAYWRIGHT_BROWSERS_PATH = $BrowserRoot
-    & $PythonPath -c "from playwright.sync_api import sync_playwright; import os; p=sync_playwright().start(); ruta=p.chromium.executable_path; print('Chromium reconocido por Playwright:', ruta); print('Existe:', os.path.isfile(ruta)); p.stop()"
-    if ($LASTEXITCODE -ne 0) {
-        throw "Playwright no pudo resolver Chromium con el Python de TtCWeb."
+    $PlaywrightCheck = & $PythonPath -c "from playwright.sync_api import sync_playwright; import os; p=sync_playwright().start(); ruta=p.chromium.executable_path; print('Chromium reconocido por Playwright:', ruta); print(os.path.isfile(ruta)); p.stop()"
+    $PlaywrightExiste = ($PlaywrightCheck | Select-Object -Last 1 | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or $PlaywrightExiste -ne "True") {
+        throw "Playwright no pudo resolver un Chromium existente con el Python de TtCWeb."
     }
 } finally {
     if ($null -eq $BrowserRootAnterior) {
