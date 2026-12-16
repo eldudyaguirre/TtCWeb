@@ -3605,6 +3605,12 @@ def admin_anexo_archivos(request, ruc, modulo):
     es_aice = str(modulo).lower() == 'aice'
     anio_actual = timezone.localdate().year
     anio_minimo_rdep = anio_actual - 7
+    try:
+        anio_rdep_seleccionado = int(request.GET.get('periodo_rdep', anio_actual))
+    except (TypeError, ValueError):
+        anio_rdep_seleccionado = anio_actual
+    if not anio_minimo_rdep <= anio_rdep_seleccionado <= anio_actual:
+        anio_rdep_seleccionado = anio_actual
     error = ''
     exito = ''
     limite_bytes = 20 * 1024 * 1024
@@ -3973,6 +3979,8 @@ def admin_anexo_archivos(request, ruc, modulo):
         'anios_formulario': anios_formulario,
         'anio_filtro': anio_filtro,
         'anio_actual': anio_actual,
+        'anio_rdep_seleccionado': anio_rdep_seleccionado,
+        'trabajos_iess': trabajos_iess,
         'error_anexo': error,
         'exito_anexo': exito,
         'total_registros': len(registros),
