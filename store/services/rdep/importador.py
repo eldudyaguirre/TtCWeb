@@ -12,7 +12,7 @@ import xlrd
 CENT = Decimal("0.01")
 ARTESANIA = "14-OPERARIOS Y APRENDICES DE ARTESANIA - CT"
 MANAGER_PATTERN = re.compile(
-    r"\\b(GERENTE|GERENCIA|REPRESENTANTE LEGAL|APODERADO GENERAL|MANDATARIO)\\b"
+    r"\b(GERENTE|GERENCIA|REPRESENTANTE LEGAL|APODERADO GENERAL|MANDATARIO)\b"
 )
 
 
@@ -44,7 +44,7 @@ def clean_identifier(value):
     text = str(value).strip()
     if text.endswith(".0") and text[:-2].isdigit():
         text = text[:-2]
-    return re.sub(r"\\s+", "", text)
+    return re.sub(r"\s+", "", text)
 
 
 def plain_name(value):
@@ -52,7 +52,7 @@ def plain_name(value):
     text = "".join(ch for ch in text if not unicodedata.combining(ch))
     text = text.replace("Ñ", "N").replace("ñ", "n")
     text = re.sub(r"[^A-Za-z ]+", " ", text)
-    return re.sub(r"\\s+", " ", text).strip().upper()
+    return re.sub(r"\s+", " ", text).strip().upper()
 
 
 def split_name(value):
