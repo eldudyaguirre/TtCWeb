@@ -255,7 +255,7 @@ def generar(request, ruc, proceso_id):
 
         folder = data_root() / ruc_text / "anexos" / "rdep" / str(proceso_obj.anio)
         folder.mkdir(parents=True, exist_ok=True)
-        stamp = timezone.localtime().strftime("%Y%m%d_%H%M%S")
+        stamp = timezone.localtime().strftime("%Y%m%d_%H%M%S_%f")
         zip_name = f"RDEP_XML__{proceso_obj.anio}_P{proceso_obj.pk}_{stamp}.zip"
         destination = folder / zip_name
         temp = folder / f".{zip_name}.{uuid.uuid4().hex}.part"
