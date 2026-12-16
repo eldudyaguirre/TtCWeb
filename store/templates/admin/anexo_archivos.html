@@ -18,7 +18,7 @@
  </form>
  {% if trabajos_iess %}
  <div class="ats-table-wrap" style="margin-top:16px"><table class="ats-table"><thead><tr><th>Periodo</th><th>Estado</th><th>Mensaje</th><th>Solicitado</th></tr></thead><tbody>
- {% for job in trabajos_iess %}<tr><td>{{ job.anio }}</td><td>{{ job.get_estado_display }}</td><td>{{ job.mensaje|default:job.error_detalle|default:"En espera" }}</td><td>{{ job.creado_en|date:"d/m/Y H:i" }}</td></tr>{% endfor %}
+ {% for job in trabajos_iess %}<tr><td>{{ job.anio }}</td><td>{{ job.get_estado_display }}</td><td>{{ job.mensaje|default:"En espera" }}{% if job.error_detalle %}<small>{{ job.error_detalle }}</small>{% endif %}</td><td>{{ job.creado_en|date:"d/m/Y H:i" }}</td></tr>{% endfor %}
  </tbody></table></div>
  {% endif %}
 </section>
