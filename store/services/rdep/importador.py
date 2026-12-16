@@ -44,8 +44,11 @@ def clean_identifier(value):
     text = str(value).strip()
     if text.endswith(".0") and text[:-2].isdigit():
         text = text[:-2]
-    return re.sub(r"\s+", "", text)
-
+    text = re.sub(r"\s+", "", text)
+    # Excel puede convertir cédulas que empiezan por cero en números de 9 dígitos.
+    if text.isdigit() and len(text) == 9:
+        text = text.zfill(10)
+    return text
 
 def plain_name(value):
     text = unicodedata.normalize("NFKD", str(value or ""))
