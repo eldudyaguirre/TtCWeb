@@ -36,6 +36,23 @@ def money_text(value):
     return format(money(value), ".2f")
 
 
+def cedula_ecuatoriana_valida(value):
+    """Valida cédulas ecuatorianas para recuperar un cero inicial perdido por Excel."""
+    value = str(value or "").strip()
+    if len(value) != 10 or not value.isdigit():
+        return False
+    provincia = int(value[:2])
+    tercer_digito = int(value[2])
+    if not 1 <= provincia <= 24 or tercer_digito > 5:
+        return False
+    suma = 0
+    for indice, caracter in enumerate(value[:9]):
+        producto = int(caracter) * (2 if indice % 2 == 0 else 1)
+        suma += producto - 9 if producto >= 10 else producto
+    digito_verificador = (10 - (suma % 10)) % 10
+    return digito_verificador == int(value[9])
+
+
 def clean_identifier(value):
     if value is None:
         return ""
@@ -44,7 +61,12 @@ def clean_identifier(value):
     text = str(value).strip()
     if text.endswith(".0") and text[:-2].isdigit():
         text = text[:-2]
-    return "".join(text.split())
+    text = "".join(text.split())
+    # Excel interpreta como número algunas cédulas que empiezan por cero.
+    # Recupera el cero solo cuando el resultado pasa la validación ecuatoriana.
+    if len(text) == 9 and text.isdigit() and cedula_ecuatoriana_valida("0" + text):
+        return "0" + text
+    return text
 
 def plain_name(value):
     text = unicodedata.normalize("NFKD", str(value or ""))
