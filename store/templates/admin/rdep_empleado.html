@@ -34,7 +34,7 @@
           <input
             name="{{ field.name }}"
             value="{{ field.value }}"
-            {% if field.money %}type="number" step="0.01" min="0"{% else %}type="text" maxlength="100"{% endif %}
+            {% if field.money %}type="number" step="0.01" min="0"{% elif field.percentage %}type="number" min="0" max="100" step="1"{% else %}type="text" maxlength="100"{% endif %}
             {% if field.name != "tipIdDiscap" and field.name != "idDiscap" %}required{% endif %}
           >
         {% endif %}
@@ -43,6 +43,11 @@
     </div>
   </section>
   {% endfor %}
+  <section class="admin-card rdep-edit-panel">
+    <h2>Control de gastos personales</h2>
+    <div class="rdep-total-expenses"><span>Total de gastos personales (vivienda, salud, educación, alimentación, vestimenta y turismo)</span><strong>{{ total_gastos_personales|floatformat:2 }} USD</strong></div>
+    <p class="rdep-muted">Este total se calcula a partir de los seis rubros informados. Se utiliza para los controles y la rebaja que corresponda; no se añade como una etiqueta XML separada.</p>
+  </section>
   <section class="admin-card rdep-edit-panel rdep-review">
     <div><strong>Confirmo que revisé los datos de este trabajador.</strong><p>El XML no podrá generarse hasta que todos los trabajadores estén revisados y pasen las validaciones.</p></div>
     <label class="rdep-check"><input type="checkbox" name="revisado" {% if empleado.revisado %}checked{% endif %}> Marcar como revisado</label>
@@ -50,6 +55,6 @@
   </section>
 </form>
 <style>
-.rdep-form{display:flex;flex-direction:column;gap:16px;margin-top:18px}.rdep-edit-panel{padding:20px}.rdep-edit-panel h2{margin:0 0 16px;font-size:17px}.rdep-fields{display:grid;grid-template-columns:repeat(3,minmax(180px,1fr));gap:14px}.rdep-fields label{display:flex;flex-direction:column;gap:6px;font-size:12px;font-weight:600;color:var(--admin-dark)}.rdep-fields input,.rdep-fields select{width:100%;box-sizing:border-box;padding:10px;border:1px solid var(--admin-border);border-radius:8px;font:inherit;font-weight:400}.rdep-review{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}.rdep-review p{font-size:12px;color:var(--admin-muted);margin:5px 0 0}.rdep-check{display:flex;align-items:center;gap:8px;font-size:13px}.rdep-errors-box,.rdep-warning-box{margin-top:14px;padding:14px 16px;border-radius:8px;font-size:12px}.rdep-errors-box{background:#fff3f3;border:1px solid #edc6c6;color:#992828}.rdep-warning-box{background:#fff8e9;border:1px solid #eed7a4;color:#75510c}.rdep-errors-box p,.rdep-warning-box p{margin:6px 0}@media(max-width:900px){.rdep-fields{grid-template-columns:repeat(2,minmax(160px,1fr))}}@media(max-width:560px){.rdep-fields{grid-template-columns:1fr}}
+.rdep-form{display:flex;flex-direction:column;gap:16px;margin-top:18px}.rdep-edit-panel{padding:20px}.rdep-edit-panel h2{margin:0 0 16px;font-size:17px}.rdep-fields{display:grid;grid-template-columns:repeat(3,minmax(180px,1fr));gap:14px}.rdep-fields label{display:flex;flex-direction:column;gap:6px;font-size:12px;font-weight:600;color:var(--admin-dark)}.rdep-fields input,.rdep-fields select{width:100%;box-sizing:border-box;padding:10px;border:1px solid var(--admin-border);border-radius:8px;font:inherit;font-weight:400}.rdep-review{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}.rdep-review p{font-size:12px;color:var(--admin-muted);margin:5px 0 0}.rdep-total-expenses{display:flex;justify-content:space-between;gap:16px;align-items:center;padding:13px 15px;background:#f4f8f9;border-radius:8px}.rdep-total-expenses strong{white-space:nowrap;font-size:18px}.rdep-muted{font-size:12px;color:var(--admin-muted)}.rdep-check{display:flex;align-items:center;gap:8px;font-size:13px}.rdep-errors-box,.rdep-warning-box{margin-top:14px;padding:14px 16px;border-radius:8px;font-size:12px}.rdep-errors-box{background:#fff3f3;border:1px solid #edc6c6;color:#992828}.rdep-warning-box{background:#fff8e9;border:1px solid #eed7a4;color:#75510c}.rdep-errors-box p,.rdep-warning-box p{margin:6px 0}@media(max-width:900px){.rdep-fields{grid-template-columns:repeat(2,minmax(160px,1fr))}}@media(max-width:560px){.rdep-fields{grid-template-columns:1fr}}
 </style>
 {% endblock %}
