@@ -592,7 +592,7 @@ class Command(BaseCommand):
                 raise RuntimeError("El Excel descargado está vacío o incompleto.")
 
             firma = temporal.read_bytes()[:8]
-            firma_xls = b"\\xd0\\xcf\\x11\\xe0\\xa1\\xb1\\x1a\\xe1"
+            firma_xls = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
             if extension == ".xlsx" and firma[:2] != b"PK":
                 raise RuntimeError("El archivo .xlsx no tiene una firma ZIP válida.")
             if extension == ".xls" and firma != firma_xls:
