@@ -5,11 +5,15 @@ from pathlib import Path
 from django.test import SimpleTestCase
 from openpyxl import Workbook
 
-from store.services.rdep.importador import importar_planillas
+from store.services.rdep.importador import clean_identifier, importar_planillas
 from store.services.rdep.xml import generar_xml_rdep, validar_xml_rdep
 
 
 class RdepImportTests(SimpleTestCase):
+    def test_recupera_cero_inicial_perdido_en_cedula_ecuatoriana_de_excel(self):
+        self.assertEqual(clean_identifier(104567896), "0104567896")
+        self.assertEqual(clean_identifier("0104567896"), "0104567896")
+
     def test_importa_y_consolida_filas_por_identificacion(self):
         with TemporaryDirectory() as temp:
             path = Path(temp) / "iess.xlsx"

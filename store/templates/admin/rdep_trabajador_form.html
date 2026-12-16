@@ -9,6 +9,25 @@
 <div class="rdep-warning"><strong>Observaciones de importación</strong><ul>{% for item in trabajador.observaciones %}<li>{{ item }}</li>{% endfor %}</ul></div>
 {% endif %}
 <div class="rdep-warning" style="margin-top:12px"><strong>Revisión tributaria obligatoria:</strong> el sistema no calcula automáticamente el impuesto a la renta causado, las rebajas, retenciones ni todas las exoneraciones. Confirma la base imponible y los valores con nómina, Formulario 107 y soportes del ejercicio antes de marcar esta ficha como revisada.</div>
+{% if fuentes_pdf %}
+<div class="rdep-pdf-provenance">
+ <h2>Origen de valores importados desde PDF</h2>
+ <p>Estos documentos respaldan los importes aplicados a esta ficha.</p>
+ <div class="rdep-pdf-provenance-list">
+  {% for fuente in fuentes_pdf %}
+  <div class="rdep-pdf-provenance-item">
+   <div><strong>{{ fuente.tipo_label }} · {{ fuente.numero_formulario }}</strong><small>{{ fuente.nombre_archivo }} · Página {{ fuente.pagina }}</small></div>
+   <div class="rdep-pdf-provenance-values">
+    <span>Declarado: $ {{ fuente.valor_documento }}</span>
+    <span>Anterior: $ {{ fuente.valor_anterior }}</span>
+    <strong>Aplicado: $ {{ fuente.valor_aplicado }}</strong>
+   </div>
+   <a href="{% url 'rdep_pdf_descargar' ruc=cliente.ruccedcli proceso_id=proceso.pk documento_id=fuente.documento_id %}" target="_blank">Ver PDF de respaldo</a>
+  </div>
+  {% endfor %}
+ </div>
+</div>
+{% endif %}
 <form method="post" class="admin-card rdep-edit-form">
  {% csrf_token %}
  {% for group in groups %}
@@ -60,5 +79,18 @@
 .rdep-save{border:0;border-radius:8px;background:#138b98;color:#fff;padding:12px 18px;font-size:13px;font-weight:700;cursor:pointer}
 @media(max-width:850px){.rdep-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.rdep-fields{grid-template-columns:1fr}.rdep-edit-form{padding:14px}}
+
+.rdep-pdf-provenance{margin-top:16px;padding:16px;border:1px solid var(--admin-border);border-radius:10px;background:#f9fbfc}
+.rdep-pdf-provenance h2{margin:0;font-size:16px}
+.rdep-pdf-provenance>p{margin:5px 0 12px;font-size:11px;color:var(--admin-muted)}
+.rdep-pdf-provenance-list{display:grid;gap:10px}
+.rdep-pdf-provenance-item{display:grid;grid-template-columns:1fr 1fr auto;align-items:center;gap:12px;border-top:1px solid var(--admin-border);padding-top:10px}
+.rdep-pdf-provenance-item>div:first-child{display:grid;gap:3px}
+.rdep-pdf-provenance-item small{font-size:10px;color:var(--admin-muted);overflow-wrap:anywhere}
+.rdep-pdf-provenance-values{display:grid;gap:2px;font-size:10px;color:var(--admin-muted)}
+.rdep-pdf-provenance-values strong{color:var(--admin-dark)}
+.rdep-pdf-provenance-item a{font-size:11px;color:#087f8b;text-decoration:none;font-weight:700}
+@media(max-width:700px){.rdep-pdf-provenance-item{grid-template-columns:1fr}}
+
 </style>
 {% endblock %}
