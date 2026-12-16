@@ -22,6 +22,7 @@ from .services.iess_rdep_processing import (
     FIELD_LABELS,
     MONEY_FIELDS,
     TEXT_DEFAULTS,
+    _ascii_name,
     empaquetar_xml_rdep,
     generar_xml_rdep,
     importar_planilla_iess,
@@ -197,7 +198,10 @@ def declaracion_detalle(request, ruc, declaracion_id):
         else:
             declaracion.tipo_empleador = tipo
             declaracion.ente_seg_social = ente
-            declaracion.save(update_fields=["tipo_empleador", "ente_seg_social", "actualizado_en"])
+            declaracion.estado = IessRdepDeclaracion.Estado.BORRADOR
+            declaracion.save(update_fields=[
+                "tipo_empleador", "ente_seg_social", "estado", "actualizado_en"
+            ])
             messages.success(request, "Cabecera RDEP actualizada.")
         return redirect("iess_rdep_declaracion", ruc=ruc, declaracion_id=declaracion.pk)
 
@@ -233,8 +237,8 @@ def editar_empleado(request, ruc, declaracion_id, empleado_id):
     if request.method == "POST":
         empleado.tipo_identificacion = request.POST.get("tipo_identificacion", "").strip().upper()
         empleado.identificacion = request.POST.get("identificacion", "").strip().upper()
-        empleado.apellidos = request.POST.get("apellidos", "").strip()
-        empleado.nombres = request.POST.get("nombres", "").strip()
+        empleado.apellidos = _ascii_name(request.POST.get("apellidos", "").strip())
+        empleado.nombres = _ascii_name(request.POST.get("nombres", "").strip())
 
         datos = dict(empleado.datos or {})
         for campo in TEXT_DEFAULTS:
@@ -248,7 +252,11 @@ def editar_empleado(request, ruc, declaracion_id, empleado_id):
         empleado.datos = datos
         empleado.revisado = request.POST.get("revisado") == "on"
         try:
-            empleado.save()
+            with transaction.atomic():
+                empleado.save()
+                if declaracion.estado == IessRdepDeclaracion.Estado.XML_GENERADO:
+                    declaracion.estado = IessRdepDeclaracion.Estado.BORRADOR
+                    declaracion.save(update_fields=["estado", "actualizado_en"])
         except IntegrityError:
             messages.error(request, "Ya existe otro trabajador con esa identificación en la declaración.")
             return redirect("iess_rdep_empleado_editar", ruc=ruc, declaracion_id=declaracion.pk, empleado_id=empleado.pk)
@@ -271,12 +279,16 @@ def editar_empleado(request, ruc, declaracion_id, empleado_id):
 
     datos = empleado.datos or {}
     def campo_context(nombre):
+        opciones = CHOICES.get(nombre, ())
+        if nombre == "tipoTrabajDiscap" and declaracion.anio >= 2024:
+            opciones = tuple(item for item in opciones if item[0] != "04")
         return {
             "name": nombre,
             "label": FIELD_LABELS.get(nombre, nombre),
             "value": datos.get(nombre, ""),
-            "choices": CHOICES.get(nombre, ()),
+            "choices": opciones,
             "money": nombre in MONEY_FIELDS,
+            "percentage": nombre == "porcentajeDiscap",
         }
 
     groups = [
