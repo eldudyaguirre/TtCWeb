@@ -74,7 +74,7 @@ def leer_nomina(nombre_archivo, contenido):
         trabajador = trabajadores.setdefault(cedula, {
             "cedula": cedula,
             "nombre": nombre.upper(),
-            "horas": ["10", "10", "10", "10", "2"],
+            "horas": ["8", "8", "8", "8", "8", "2"],
             "periodos": [],
         })
         if len(nombre) > len(trabajador["nombre"]):
