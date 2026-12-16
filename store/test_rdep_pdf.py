@@ -33,7 +33,7 @@ class RdepPdfParserTests(SimpleTestCase):
     def test_extrae_decimo_tercero(self):
         pdf = self.crear_pdf(
             "DT02088382",
-            "01/12/2024-30/11/2025",
+            "01/12/2024-30/1          1/2025",
             ["1 0104567896 ALVARADO ANTHONY 1918200000100 M 360 2815,00 0,00 234,58"],
             "234,58",
         )
