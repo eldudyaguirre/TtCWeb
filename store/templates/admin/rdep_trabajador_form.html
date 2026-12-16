@@ -8,6 +8,7 @@
 {% if trabajador.observaciones %}
 <div class="rdep-warning"><strong>Observaciones de importación</strong><ul>{% for item in trabajador.observaciones %}<li>{{ item }}</li>{% endfor %}</ul></div>
 {% endif %}
+<div class="rdep-warning" style="margin-top:12px"><strong>Revisión tributaria obligatoria:</strong> el sistema no calcula automáticamente el impuesto a la renta causado, las rebajas, retenciones ni todas las exoneraciones. Confirma la base imponible y los valores con nómina, Formulario 107 y soportes del ejercicio antes de marcar esta ficha como revisada.</div>
 <form method="post" class="admin-card rdep-edit-form">
  {% csrf_token %}
  {% for group in groups %}
