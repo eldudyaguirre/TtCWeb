@@ -89,7 +89,12 @@
        <td>{{ fila.nombre_pdf|default:"—" }}</td>
        <td>{{ fila.nombre_rdep|default:"—" }}</td>
        <td>$ {{ fila.importe }}</td>
-       <td>{% if fila.coincide %}<span class="rdep-status ok">Coincide</span>{% else %}<span class="rdep-status pending">Sin coincidencia</span>{% endif %}</td>
+       <td>
+        {% if fila.requiere_clasificacion %}<span class="rdep-status pending">Clasificar gerencia</span>
+        {% elif fila.en_rdep %}<span class="rdep-status ok">Coincide</span>
+        {% elif fila.coincide %}<span class="rdep-status pending">Mandatario excluido</span>
+        {% else %}<span class="rdep-status pending">Sin coincidencia</span>{% endif %}
+       </td>
       </tr>
      {% endfor %}
      </tbody>
