@@ -21,6 +21,10 @@
  {% for job in trabajos_iess %}<tr data-iess-estado="{{ job.estado }}"><td>{{ job.anio }}</td><td>{{ job.get_estado_display }}</td><td>{{ job.mensaje|default:"En espera" }}{% if job.error_detalle %}<small>{{ job.error_detalle }}</small>{% endif %}</td><td>{{ job.creado_en|date:"d/m/Y H:i" }}</td></tr>{% endfor %}
  </tbody></table></div>
  {% endif %}
+ <div style="margin-top:16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+   <a class="ats-submit" style="text-decoration:none" href="{% url 'iess_rdep_procesar_excel' ruc=cliente.ruccedcli anio=anio_rdep_seleccionado %}"><i class="fi fi-rr-file-spreadsheet"></i> Procesar planillas y preparar RDEP</a>
+   <small style="color:var(--admin-muted)">Usa el Excel consolidado descargado para el ejercicio seleccionado.</small>
+ </div>
 </section>
 <script>
 (function(){
