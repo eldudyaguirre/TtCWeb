@@ -27,69 +27,27 @@ if (-not $Nssm) {
     throw "No se encontró nssm.exe en las rutas conocidas."
 }
 
-function Get-NssmSetting {
-    param([Parameter(Mandatory = $true)][string]$Name)
-
-    $raw = @(& $Nssm get TtCWeb $Name 2>$null)
-    if ($LASTEXITCODE -ne 0) {
-        return $null
-    }
-
-    # NSSM puede devolver el valor con saltos de línea adicionales.
-    # Normalizar línea por línea evita que Test-Path reciba caracteres ocultos.
-    $values = @(
-        foreach ($item in $raw) {
-            foreach ($line in ([string]$item -split '\r?\n')) {
-                $clean = $line.Trim().Trim('"')
-                if ($clean) {
-                    $clean
-                }
-            }
-        }
-    )
-
-    if ($values.Count -gt 0) {
-        return [string]$values[-1]
-    }
-    return $null
+# Obtener el Python directamente del entorno Poetry del proyecto. No se
+# consulta NSSM para este dato: su salida en esta instalación está llegando
+# con un valor de ruta inconsistente, aunque Poetry ya fue verificado.
+Push-Location $ProjectDir
+try {
+    $pythonOutput = & poetry env info --executable 2>$null
+    $poetryExitCode = $LASTEXITCODE
+    $PythonPath = ([string]($pythonOutput -join "`n")).Trim().Trim('"')
+} finally {
+    Pop-Location
 }
 
-$PythonPath = Get-NssmSetting -Name "Application"
-$AppDirectory = Get-NssmSetting -Name "AppDirectory"
-
-# Si la salida de NSSM no se puede normalizar, usar el ejecutable del
-# entorno Poetry del proyecto. En este servidor se validó que es el mismo
-# Python 3.12 del servicio web y que incluye Django y Playwright.
-if (-not $PythonPath -or -not (Test-Path -LiteralPath $PythonPath -PathType Leaf)) {
-    Push-Location $ProjectDir
-    try {
-        $poetryPythonRaw = @(& poetry env info --executable 2>$null)
-        if ($LASTEXITCODE -eq 0) {
-            $poetryPython = @(
-                foreach ($item in $poetryPythonRaw) {
-                    foreach ($line in ([string]$item -split '\r?\n')) {
-                        $clean = $line.Trim().Trim('"')
-                        if ($clean) { $clean }
-                    }
-                }
-            ) | Select-Object -Last 1
-            if ($poetryPython -and (Test-Path -LiteralPath $poetryPython -PathType Leaf)) {
-                $PythonPath = [string]$poetryPython
-                Write-Warning "Se usará el Python verificado de Poetry porque NSSM devolvió una ruta no válida."
-            }
-        }
-    } finally {
-        Pop-Location
-    }
+if ($poetryExitCode -ne 0 -or [string]::IsNullOrWhiteSpace($PythonPath)) {
+    throw "Poetry no pudo devolver el ejecutable Python del proyecto."
 }
-
 if (-not (Test-Path -LiteralPath $PythonPath -PathType Leaf)) {
-    throw "No se encontró un Python válido. Ruta obtenida de NSSM/Poetry: [$PythonPath]"
+    throw "El Python devuelto por Poetry no existe: [$PythonPath]"
 }
-if (-not $AppDirectory -or -not (Test-Path -LiteralPath $AppDirectory -PathType Container)) {
-    $AppDirectory = $ProjectDir
-    Write-Warning "Se usará el directorio del proyecto: $AppDirectory"
-}
+
+# El servicio web TtCWeb tiene configurado este mismo directorio de proyecto.
+$AppDirectory = $ProjectDir
 
 # El servicio web usa LocalSystem; se fija la ruta del navegador instalado
 # en el perfil del usuario SERVER para que Playwright encuentre Chromium.
