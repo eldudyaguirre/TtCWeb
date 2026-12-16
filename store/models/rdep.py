@@ -113,6 +113,10 @@ class RdepDocumentoPDF(models.Model):
             models.UniqueConstraint(
                 fields=["proceso", "sha256"],
                 name="uq_rdep_pdf_proceso_sha",
+            ),
+            models.UniqueConstraint(
+                fields=["proceso", "numero_formulario"],
+                name="uq_rdep_pdf_proceso_form",
             )
         ]
         indexes = [
