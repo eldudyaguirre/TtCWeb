@@ -40,6 +40,10 @@ class Migration(migrations.Migration):
             model_name="rdepdocumentopdf",
             constraint=models.UniqueConstraint(fields=("proceso", "sha256"), name="uq_rdep_pdf_proceso_sha"),
         ),
+        migrations.AddConstraint(
+            model_name="rdepdocumentopdf",
+            constraint=models.UniqueConstraint(fields=("proceso", "numero_formulario"), name="uq_rdep_pdf_proceso_form"),
+        ),
         migrations.AddIndex(
             model_name="rdepdocumentopdf",
             index=models.Index(fields=["proceso", "estado"], name="idx_rdep_pdf_proc_estado"),
