@@ -76,6 +76,7 @@
     <span><strong>{{ documento.filas_aplicables }}</strong> aptas para aplicar</span>
     <span><strong>{{ documento.filas_pendientes_clasificacion }}</strong> gerencias por clasificar</span>
     <span><strong>{{ documento.filas_mandatarios_excluidos }}</strong> mandatarios excluidos</span>
+    <span><strong>{{ documento.filas_titulares_excluidos }}</strong> titulares del RUC excluidos</span>
     <span><strong>{{ documento.filas_sin_coincidencia }}</strong> sin coincidencia</span>
     <span><strong>$ {{ documento.total_extraido|floatformat:2 }}</strong> total leído de las filas</span>
     <a href="{% url 'rdep_pdf_descargar' ruc=cliente.ruccedcli proceso_id=proceso.pk documento_id=documento.pk %}" target="_blank">Ver PDF original</a>
@@ -94,6 +95,7 @@
         {% if fila.requiere_clasificacion %}<span class="rdep-status pending">Clasificar gerencia</span>
         {% elif fila.en_rdep %}<span class="rdep-status ok">Coincide</span>
         {% elif fila.coincide %}<span class="rdep-status pending">Mandatario excluido</span>
+        {% elif fila.titular_excluido %}<span class="rdep-status pending">Titular del RUC excluido</span>
         {% else %}<span class="rdep-status pending">Sin coincidencia</span>{% endif %}
        </td>
       </tr>
@@ -133,7 +135,7 @@
    </form>
    {% else %}
    <div class="rdep-pdf-result">
-    Aplicados: {{ documento.resultado.aplicados|length }} · Sin coincidencia: {{ documento.resultado.no_encontrados|length }} · Excluidos: {{ documento.resultado.trabajadores_excluidos|length }} · Modo: {{ documento.modo_aplicacion }}
+    Aplicados: {{ documento.resultado.aplicados|length }} · Sin coincidencia: {{ documento.resultado.no_encontrados|length }} · Titulares excluidos: {{ documento.resultado.titulares_excluidos|length }} · Mandatarios excluidos: {{ documento.resultado.mandatarios_excluidos|length }} · Modo: {{ documento.modo_aplicacion }}
    </div>
    {% endif %}
   </article>
