@@ -34,6 +34,101 @@
   {% endif %}
  </div>
 </div>
+<div class="admin-card rdep-pdf-card">
+ <div class="rdep-pdf-heading">
+  <div>
+   <span class="admin-kicker">DOCUMENTOS DEL MINISTERIO DEL TRABAJO</span>
+   <h2>Importar décimos y utilidades desde PDF</h2>
+   <p>El sistema identifica el formulario DT, DC o UT y cruza los valores por cédula. La carga no modifica los importes hasta que confirmes su aplicación.</p>
+  </div>
+ </div>
+ <form method="post" enctype="multipart/form-data" action="{% url 'rdep_pdf_subir' ruc=cliente.ruccedcli proceso_id=proceso.pk %}" class="rdep-pdf-upload">
+  {% csrf_token %}
+  <div>
+   <label for="archivo_pdf">Seleccionar formulario PDF</label>
+   <input id="archivo_pdf" name="archivo_pdf" type="file" accept="application/pdf,.pdf" required>
+   <small>Un documento por carga. Máximo 20 MB. Se admiten formularios registrados DT, DC y UT.</small>
+  </div>
+  <button class="rdep-button" type="submit"><i class="fi fi-rr-file-pdf"></i> Analizar PDF</button>
+ </form>
+ {% if documentos_pdf %}
+ <div class="rdep-pdf-list">
+  {% for documento in documentos_pdf %}
+  <article class="rdep-pdf-document">
+   <div class="rdep-pdf-document-head">
+    <div>
+     <strong>{{ documento.get_tipo_documento_display }} · Formulario {{ documento.numero_formulario }}</strong>
+     <p>{{ documento.archivo.nombre_original }}</p>
+     <small>Período reportado: {{ documento.periodo_desde|date:"d/m/Y" }} al {{ documento.periodo_hasta|date:"d/m/Y" }} · RUC {{ documento.ruc_declarado }}</small>
+    </div>
+    <div class="rdep-pdf-total">
+     <strong>$ {{ documento.total_general|floatformat:2 }}</strong>
+     <small>{{ documento.total_registros }} filas declaradas</small>
+     {% if documento.estado == "APLICADO" %}
+      <span class="rdep-status ok">Aplicado</span>
+     {% else %}
+      <span class="rdep-status pending">Pendiente de aplicación</span>
+     {% endif %}
+    </div>
+   </div>
+   <div class="rdep-pdf-summary">
+    <span><strong>{{ documento.filas_coincidentes }}</strong> coincidencias con RDEP</span>
+    <span><strong>{{ documento.filas_sin_coincidencia }}</strong> sin coincidencia o excluidas</span>
+    <span><strong>$ {{ documento.total_extraido|floatformat:2 }}</strong> total leído de las filas</span>
+    <a href="{% url 'rdep_pdf_descargar' ruc=cliente.ruccedcli proceso_id=proceso.pk documento_id=documento.pk %}" target="_blank">Ver PDF original</a>
+   </div>
+   <div class="rdep-table-wrap">
+    <table class="rdep-table rdep-pdf-table">
+     <thead><tr><th>Cédula</th><th>Nombre en PDF</th><th>Trabajador RDEP</th><th>Valor declarado</th><th>Resultado</th></tr></thead>
+     <tbody>
+     {% for fila in documento.preview_filas %}
+      <tr>
+       <td>{{ fila.identificacion }}</td>
+       <td>{{ fila.nombre_pdf|default:"—" }}</td>
+       <td>{{ fila.nombre_rdep|default:"—" }}</td>
+       <td>$ {{ fila.importe }}</td>
+       <td>{% if fila.coincide %}<span class="rdep-status ok">Coincide</span>{% else %}<span class="rdep-status pending">Sin coincidencia</span>{% endif %}</td>
+      </tr>
+     {% endfor %}
+     </tbody>
+    </table>
+   </div>
+   {% if documento.estado == "PENDIENTE" %}
+   <form method="post" action="{% url 'rdep_pdf_aplicar' ruc=cliente.ruccedcli proceso_id=proceso.pk documento_id=documento.pk %}" class="rdep-pdf-apply">
+    {% csrf_token %}
+    <div class="rdep-pdf-apply-controls">
+     <div>
+      <label for="modo_{{ documento.pk }}">Cómo aplicar los importes</label>
+      <select name="modo_aplicacion" id="modo_{{ documento.pk }}">
+       <option value="REEMPLAZAR" selected>Reemplazar el valor preliminar por el valor del PDF</option>
+       <option value="SUMAR">Sumar como pago adicional al valor existente</option>
+      </select>
+     </div>
+     <label class="rdep-confirm-period">
+      <input type="checkbox" name="confirmar_ejercicio" required>
+      Confirmo que estos importes fueron pagados durante el ejercicio fiscal {{ proceso.anio }} de este RDEP.
+     </label>
+    </div>
+    {% if documento.tipo_documento == "UTILIDADES" and documento.periodo_hasta.year != proceso.anio %}
+    <p class="rdep-period-warning"><strong>Atención:</strong> el PDF declara utilidades del período {{ documento.periodo_desde|date:"Y" }}. La fecha de registro del formulario no acredita por sí sola la fecha de pago. Aplica estos importes a {{ proceso.anio }} solo si efectivamente fueron percibidos por los trabajadores en ese ejercicio.</p>
+    {% elif documento.periodo_hasta.year != proceso.anio %}
+    <p class="rdep-period-warning"><strong>Atención:</strong> el período del PDF termina en {{ documento.periodo_hasta|date:"Y" }}, mientras que el RDEP es {{ proceso.anio }}. Confirma el ejercicio en el que se pagó este valor.</p>
+    {% endif %}
+    <button class="rdep-button" type="submit" onclick="return confirm('¿Aplicar los valores de este formulario a los trabajadores coincidentes? Las fichas quedarán pendientes de revisión.');">Aplicar valores a trabajadores</button>
+   </form>
+   {% else %}
+   <div class="rdep-pdf-result">
+    Aplicados: {{ documento.resultado.aplicados|length }} · Sin coincidencia: {{ documento.resultado.no_encontrados|length }} · Excluidos: {{ documento.resultado.trabajadores_excluidos|length }} · Modo: {{ documento.modo_aplicacion }}
+   </div>
+   {% endif %}
+  </article>
+  {% endfor %}
+ </div>
+ {% else %}
+ <p class="rdep-pdf-empty">Todavía no se han importado formularios PDF en este proceso.</p>
+ {% endif %}
+</div>
+
 <div class="admin-card rdep-table-card">
  <div class="rdep-table-head"><div><h2>Trabajadores del periodo</h2><p>Abre cada ficha, completa los datos faltantes y marca que fue revisada.</p></div>
   {% if puede_generar %}
@@ -102,5 +197,37 @@
 .rdep-edit{color:#087f8b;font-weight:700;text-decoration:none}
 @media(max-width:900px){.rdep-stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
  @media(max-width:760px){.rdep-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.rdep-panel,.rdep-table-card{padding:14px}}
+
+.rdep-pdf-card{margin-top:18px;padding:20px}
+.rdep-pdf-heading h2{margin:4px 0 6px;font-size:18px}
+.rdep-pdf-heading p{margin:0;color:var(--admin-muted);font-size:12px;line-height:1.5}
+.rdep-pdf-upload{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:18px 0;padding:14px;border:1px dashed var(--admin-border);border-radius:9px;background:#f9fbfc}
+.rdep-pdf-upload>div{display:flex;flex-direction:column;gap:6px;min-width:250px;flex:1}
+.rdep-pdf-upload label,.rdep-pdf-apply label{font-size:12px;font-weight:650;color:var(--admin-dark)}
+.rdep-pdf-upload input,.rdep-pdf-apply select{font:inherit;font-size:12px}
+.rdep-pdf-upload small{font-size:10px;color:var(--admin-muted)}
+.rdep-pdf-list{display:grid;gap:14px}
+.rdep-pdf-document{border:1px solid var(--admin-border);border-radius:10px;padding:15px;min-width:0}
+.rdep-pdf-document-head{display:flex;justify-content:space-between;gap:16px;align-items:flex-start}
+.rdep-pdf-document-head>div:first-child{min-width:0}
+.rdep-pdf-document-head strong{font-size:13px}
+.rdep-pdf-document-head p{margin:4px 0;font-size:11px;overflow-wrap:anywhere}
+.rdep-pdf-document-head small{display:block;font-size:10px;color:var(--admin-muted)}
+.rdep-pdf-total{text-align:right;display:grid;gap:4px;justify-items:end;white-space:nowrap}
+.rdep-pdf-total>strong{font-size:19px;color:var(--admin-dark)}
+.rdep-pdf-summary{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:14px 0;font-size:11px;color:var(--admin-muted)}
+.rdep-pdf-summary a{color:#087f8b;text-decoration:none;font-weight:700}
+.rdep-pdf-table{font-size:11px}
+.rdep-pdf-table th,.rdep-pdf-table td{padding:8px 7px}
+.rdep-pdf-apply{border-top:1px solid var(--admin-border);margin-top:14px;padding-top:14px}
+.rdep-pdf-apply-controls{display:grid;grid-template-columns:minmax(260px,1fr) minmax(280px,1.2fr);gap:14px;align-items:center;margin-bottom:12px}
+.rdep-pdf-apply-controls>div{display:grid;gap:6px}
+.rdep-pdf-apply select{width:100%;border:1px solid var(--admin-border);border-radius:8px;padding:10px;background:white}
+.rdep-confirm-period{display:flex;align-items:flex-start;gap:8px;line-height:1.5}
+.rdep-confirm-period input{margin-top:2px}
+.rdep-period-warning{font-size:11px;line-height:1.5;color:#775411;background:#fff8e8;border:1px solid #f0dfae;border-radius:8px;padding:10px}
+.rdep-pdf-result,.rdep-pdf-empty{font-size:11px;color:var(--admin-muted);margin-top:12px}
+@media(max-width:700px){.rdep-pdf-apply-controls{grid-template-columns:1fr}.rdep-pdf-document-head{flex-direction:column}.rdep-pdf-total{justify-items:start;text-align:left}}
+
 </style>
 {% endblock %}
