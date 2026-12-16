@@ -66,6 +66,10 @@
      <small>{{ documento.total_registros }} filas declaradas</small>
      {% if documento.estado == "APLICADO" %}
       <span class="rdep-status ok">Aplicado</span>
+     {% elif documento.estado == "REVERSADO" %}
+      <span class="rdep-status pending">Reversado</span>
+     {% elif documento.estado == "REV_PARCIAL" %}
+      <span class="rdep-status pending">Reversión parcial</span>
      {% else %}
       <span class="rdep-status pending">Pendiente de aplicación</span>
      {% endif %}
@@ -133,9 +137,21 @@
     <button class="rdep-button" type="submit" onclick="return confirm('¿Aplicar los valores de este formulario a los trabajadores coincidentes? Las fichas quedarán pendientes de revisión.');">Aplicar valores a trabajadores</button>
     {% endif %}
    </form>
-   {% else %}
+   {% elif documento.estado == "APLICADO" or documento.estado == "REV_PARCIAL" %}
    <div class="rdep-pdf-result">
     Aplicados: {{ documento.resultado.aplicados|length }} · Sin coincidencia: {{ documento.resultado.no_encontrados|length }} · Titulares excluidos: {{ documento.resultado.titulares_excluidos|length }} · Mandatarios excluidos: {{ documento.resultado.mandatarios_excluidos|length }} · Modo: {{ documento.modo_aplicacion }}
+   </div>
+   {% if documento.resultado.conflictos_reversion %}
+   <p class="rdep-period-warning">Hay {{ documento.resultado.conflictos_reversion|length }} valor(es) que no se revirtieron porque tuvieron cambios posteriores. Revisa el detalle antes de volver a intentar.</p>
+   <ul class="rdep-pdf-result">{% for conflicto in documento.resultado.conflictos_reversion %}<li>{{ conflicto.identificacion }}: {{ conflicto.motivo }}</li>{% endfor %}</ul>
+   {% endif %}
+   <form method="post" action="{% url 'rdep_pdf_revertir' ruc=cliente.ruccedcli proceso_id=proceso.pk documento_id=documento.pk %}" class="rdep-pdf-apply">
+    {% csrf_token %}
+    <button class="rdep-button secondary" type="submit" onclick="return confirm('¿Revertir los importes de este PDF? Solo se restaurarán los valores que no hayan sido modificados después.');">Revertir importación de este PDF</button>
+   </form>
+   {% else %}
+   <div class="rdep-pdf-result">
+    Revertidos: {{ documento.resultado.revertidos|length }} · Conflictos sin revertir: {{ documento.resultado.conflictos_reversion|length }}
    </div>
    {% endif %}
   </article>
