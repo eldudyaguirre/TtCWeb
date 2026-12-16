@@ -168,6 +168,7 @@ CHOICES = {
         ("01", "No aplica"),
         ("02", "Trabajador con discapacidad"),
         ("03", "Sustituto de persona con discapacidad"),
+        ("04", "Cónyuge, pareja o hijo con discapacidad bajo su cuidado (hasta 2023)"),
     ),
     "tipIdDiscap": (("C", "Cédula"), ("E", "Identificación exterior"), ("P", "Pasaporte")),
     "sisSalNet": (("1", "Sin sistema de salario neto"), ("2", "Con sistema de salario neto")),
