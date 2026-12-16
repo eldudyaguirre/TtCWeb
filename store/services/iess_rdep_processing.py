@@ -182,14 +182,24 @@ def decimal_value(value):
         text = str(value).strip().replace("$", "").replace(" ", "")
         if not text:
             return CERO
-        if "," in text and "." not in text:
+        if "," in text and "." in text:
+            # Admite formato español 1.234,56 y formato anglosajón 1,234.56.
+            if text.rfind(",") > text.rfind("."):
+                text = text.replace(".", "").replace(",", ".")
+            else:
+                text = text.replace(",", "")
+        elif "," in text:
             text = text.replace(",", ".")
-        elif "," in text and "." in text:
-            text = text.replace(",", "")
         try:
             result = Decimal(text)
         except InvalidOperation as exc:
             raise ValueError(f"Valor monetario no válido: {value}") from exc
+    if result < 0:
+        raise ValueError(f"El valor monetario no puede ser negativo: {value}")
+    if result != result.quantize(CENT):
+        raise ValueError(f"El valor monetario admite máximo dos decimales: {value}")
+    if result >= Decimal("10000000000"):
+        raise ValueError(f"El valor monetario supera el máximo de 10 enteros: {value}")
     return result.quantize(CENT, rounding=ROUND_HALF_UP)
 
 
@@ -350,9 +360,10 @@ def importar_planilla_iess(path, ruc_empleador, anio):
         })
         advertencias = [
             "Revisar apellidos y nombres; la separación automática utiliza los dos primeros términos como apellidos.",
-            "Décimo cuarto queda en 0.00 y debe completarse según región y días reconocidos.",
-            "Los gastos personales, cargas familiares, discapacidad e impuesto a la renta no constan en el Excel IESS y deben revisarse.",
+            "Décimo cuarto queda en 0.00 y debe completarse según región, días reconocidos y el dato efectivamente pagado.",
+            "Los gastos personales, cargas familiares, discapacidad, residencia, beneficio Galápagos e impuesto a la renta no constan en el Excel IESS y deben revisarse.",
             "La base imponible es una sugerencia inicial (ingreso gravado menos aporte personal); confirmar según el ejercicio declarado.",
+            "Verificar el código de establecimiento y la residencia del trabajador antes de marcarlo como revisado.",
         ]
         if len(identificacion) == 13:
             advertencias.append(
@@ -433,11 +444,13 @@ def validar_empleado(empleado):
             errores.append("El porcentaje de discapacidad debe estar entre 0 y 100.")
     except (InvalidOperation, TypeError, ValueError):
         errores.append("El porcentaje de discapacidad no es válido.")
-    if datos.get("tipoTrabajDiscap") in {"02", "03"}:
+    if datos.get("tipoTrabajDiscap") == "01" and porcentaje != 0:
+        errores.append("La condición sin discapacidad debe registrar porcentaje 0.")
+    if datos.get("tipoTrabajDiscap") == "03":
         if datos.get("tipIdDiscap") not in {"C", "E", "P"}:
-            errores.append("Selecciona el tipo de identificación de la persona con discapacidad.")
+            errores.append("Selecciona el tipo de identificación de la persona a quien sustituye.")
         if not str(datos.get("idDiscap", "")).strip():
-            errores.append("Ingresa la identificación de la persona con discapacidad.")
+            errores.append("Ingresa la identificación de la persona a quien sustituye.")
     if datos.get("sisSalNet") not in {"1", "2"}:
         errores.append("Selecciona el sistema de salario neto.")
     for field in MONEY_FIELDS:
