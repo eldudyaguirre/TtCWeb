@@ -63,6 +63,7 @@ urlpatterns = [
     path('totalcounts/clientes/<str:ruc>/documentacion/anexos/rdep/proceso/<int:proceso_id>/descargar/', rdep_views.descargar_zip, name='rdep_descargar_zip'),
     path('totalcounts/clientes/<str:ruc>/documentacion/anexos/rdep/proceso/<int:proceso_id>/pdf/subir/', rdep_views.subir_pdf, name='rdep_pdf_subir'),
     path('totalcounts/clientes/<str:ruc>/documentacion/anexos/rdep/proceso/<int:proceso_id>/pdf/<int:documento_id>/aplicar/', rdep_views.aplicar_pdf, name='rdep_pdf_aplicar'),
+    path('totalcounts/clientes/<str:ruc>/documentacion/anexos/rdep/proceso/<int:proceso_id>/pdf/<int:documento_id>/revertir/', rdep_views.revertir_pdf, name='rdep_pdf_revertir'),
     path('totalcounts/clientes/<str:ruc>/documentacion/anexos/rdep/proceso/<int:proceso_id>/pdf/<int:documento_id>/ver/', rdep_views.descargar_pdf, name='rdep_pdf_descargar'),
     path('totalcounts/parametros/', parametros_admin_views.admin_parametros, name='admin_parametros'),
     path('totalcounts/cobranza/', cobranza_general_views.admin_cobranza_general, name='admin_cobranza_general'),
