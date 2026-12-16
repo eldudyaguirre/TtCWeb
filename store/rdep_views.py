@@ -246,7 +246,8 @@ def trabajador_editar(request, ruc, proceso_id, trabajador_id):
             item = dict(field)
             item["value"] = (trabajador.datos or {}).get(field["key"], "DEPENDENCIA")
             prepared.append(item)
-        groups.append({"title": group["title"], "fields": prepared})
+        if prepared:
+            groups.append({"title": group["title"], "fields": prepared})
 
     return render(request, "admin/rdep_trabajador_form.html", {
         "cliente": cliente,
