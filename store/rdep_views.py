@@ -164,6 +164,11 @@ def proceso(request, ruc, proceso_id):
     )
     excluded_owner = (proceso_obj.validaciones or {}).get("excluidos", [])
     trabajadores_por_id = {item.identificacion: item for item in trabajadores}
+    titulares_excluidos_por_id = {
+        str(item.get("identificacion")): item
+        for item in excluded_owner
+        if item.get("identificacion")
+    }
     documentos_pdf = list(proceso_obj.pdf_documentos.select_related("archivo").all())
     for documento in documentos_pdf:
         preview = []
@@ -173,11 +178,13 @@ def proceso(request, ruc, proceso_id):
                 (trabajador_pdf.datos or {}).get("rdep_clasificacion", "DEPENDENCIA")
                 if trabajador_pdf else "NO_ENCONTRADO"
             )
+            titular_excluido = fila.get("identificacion") in titulares_excluidos_por_id
             preview.append({
                 **fila,
                 "coincide": trabajador_pdf is not None,
                 "en_rdep": trabajador_pdf is not None and clasificacion == "DEPENDENCIA",
                 "requiere_clasificacion": clasificacion == "PENDIENTE",
+                "titular_excluido": titular_excluido,
                 "nombre_rdep": (
                     f"{trabajador_pdf.apellidos} {trabajador_pdf.nombres}"
                     if trabajador_pdf else ""
@@ -193,7 +200,13 @@ def proceso(request, ruc, proceso_id):
             1 for fila in preview
             if fila["coincide"] and not fila["en_rdep"] and not fila["requiere_clasificacion"]
         )
-        documento.filas_sin_coincidencia = len(preview) - documento.filas_coincidentes
+        documento.filas_titulares_excluidos = sum(
+            1 for fila in preview if fila["titular_excluido"]
+        )
+        documento.filas_sin_coincidencia = sum(
+            1 for fila in preview
+            if not fila["coincide"] and not fila["titular_excluido"]
+        )
 
     return render(request, "admin/rdep_proceso.html", {
         "cliente": cliente,
@@ -573,9 +586,15 @@ def aplicar_pdf(request, ruc, proceso_id, documento_id):
         RdepDocumentoPDF.Tipo.DECIMO_CUARTO: "decimCuar",
         RdepDocumentoPDF.Tipo.UTILIDADES: "partUtil",
     }[documento.tipo_documento]
+    titular_ids = {
+        str(item.get("identificacion"))
+        for item in (proceso_obj.validaciones or {}).get("excluidos", [])
+        if item.get("identificacion")
+    }
     aplicados = []
     no_encontrados = []
-    excluidos = []
+    titulares_excluidos = []
+    mandatarios_excluidos = []
     with transaction.atomic():
         trabajadores = {
             item.identificacion: item
@@ -584,10 +603,13 @@ def aplicar_pdf(request, ruc, proceso_id, documento_id):
         for fila in documento.filas or []:
             trabajador = trabajadores.get(fila["identificacion"])
             if not trabajador:
-                no_encontrados.append(fila["identificacion"])
+                if fila["identificacion"] in titular_ids:
+                    titulares_excluidos.append(fila["identificacion"])
+                else:
+                    no_encontrados.append(fila["identificacion"])
                 continue
             if (trabajador.datos or {}).get("rdep_clasificacion") == "MANDATARIO":
-                excluidos.append(fila["identificacion"])
+                mandatarios_excluidos.append(fila["identificacion"])
                 continue
 
             datos_trabajador = dict(trabajador.datos or {})
@@ -639,7 +661,8 @@ def aplicar_pdf(request, ruc, proceso_id, documento_id):
             "ejercicio_pago_confirmado": proceso_obj.anio,
             "aplicados": aplicados,
             "no_encontrados": no_encontrados,
-            "trabajadores_excluidos": excluidos,
+            "titulares_excluidos": titulares_excluidos,
+            "mandatarios_excluidos": mandatarios_excluidos,
         }
         documento.save(update_fields=["estado", "modo_aplicacion", "aplicado_en", "resultado"])
 
@@ -657,7 +680,8 @@ def aplicar_pdf(request, ruc, proceso_id, documento_id):
     messages.success(
         request,
         f"Formulario {documento.numero_formulario} aplicado: {len(aplicados)} trabajadores actualizados, "
-        f"{len(no_encontrados)} sin coincidencia y {len(excluidos)} excluidos del RDEP. "
+        f"{len(no_encontrados)} sin coincidencia, {len(titulares_excluidos)} titulares excluidos y "
+        f"{len(mandatarios_excluidos)} mandatarios excluidos. "
         "Las fichas actualizadas quedaron pendientes de revisión.",
     )
     return redirect("rdep_proceso", ruc=ruc, proceso_id=proceso_obj.pk)
