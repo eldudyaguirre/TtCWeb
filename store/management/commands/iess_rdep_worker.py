@@ -3,6 +3,7 @@ import logging
 import os
 import shutil
 import socket
+import sys
 import time
 import uuid
 from datetime import timedelta
@@ -17,11 +18,43 @@ from store.models.iess_rdep_job import IessRdepJob
 from store.models.archivo import Archivo
 from store.services.archivos.storage import data_root
 
-logger = logging.getLogger("iess.rdep.worker")
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s | IESS-RDEP | %(levelname)s | %(message)s",
-)
+class _BelowErrorFilter(logging.Filter):
+    """Envía niveles inferiores a ERROR únicamente al log estándar."""
+
+    def filter(self, record):
+        return record.levelno < logging.ERROR
+
+
+def _configure_worker_logger():
+    """Separa INFO/WARNING de ERROR para los destinos stdout y stderr de NSSM."""
+    worker_logger = logging.getLogger("iess.rdep.worker")
+    worker_logger.setLevel(logging.INFO)
+    worker_logger.propagate = False
+
+    # Evita duplicar handlers si el módulo se importa más de una vez.
+    for handler in worker_logger.handlers[:]:
+        worker_logger.removeHandler(handler)
+        handler.close()
+
+    formatter = logging.Formatter(
+        "%(asctime)s | IESS-RDEP | %(levelname)s | %(message)s"
+    )
+
+    stdout_handler = logging.StreamHandler(sys.stdout)
+    stdout_handler.setLevel(logging.INFO)
+    stdout_handler.addFilter(_BelowErrorFilter())
+    stdout_handler.setFormatter(formatter)
+
+    stderr_handler = logging.StreamHandler(sys.stderr)
+    stderr_handler.setLevel(logging.ERROR)
+    stderr_handler.setFormatter(formatter)
+
+    worker_logger.addHandler(stdout_handler)
+    worker_logger.addHandler(stderr_handler)
+    return worker_logger
+
+
+logger = _configure_worker_logger()
 
 LOGIN_URL = "https://www.iess.gob.ec/empleador-web/pages/principal.jsf"
 CONSULTA_URL = "https://www.iess.gob.ec/empleador-web/pages/consultas/consultaPlanillas.jsf"
@@ -559,11 +592,49 @@ class Command(BaseCommand):
                 raise RuntimeError("El Excel descargado está vacío o incompleto.")
 
             firma = temporal.read_bytes()[:8]
-            firma_xls = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+            firma_xls = b"\\xd0\\xcf\\x11\\xe0\\xa1\\xb1\\x1a\\xe1"
             if extension == ".xlsx" and firma[:2] != b"PK":
                 raise RuntimeError("El archivo .xlsx no tiene una firma ZIP válida.")
             if extension == ".xls" and firma != firma_xls:
                 raise RuntimeError("El archivo .xls no tiene una firma OLE válida.")
+
+            # Comprobar que el archivo no solo tenga una firma binaria válida,
+            # sino que también pueda abrirse y contenga al menos una hoja legible.
+            resumen_hojas = []
+            if extension == ".xls":
+                import xlrd
+
+                libro = xlrd.open_workbook(filename=str(temporal), on_demand=True)
+                try:
+                    for nombre_hoja in libro.sheet_names():
+                        hoja = libro.sheet_by_name(nombre_hoja)
+                        resumen_hojas.append(
+                            (nombre_hoja, hoja.nrows, hoja.ncols)
+                        )
+                finally:
+                    libro.release_resources()
+            else:
+                from openpyxl import load_workbook
+
+                libro = load_workbook(
+                    filename=str(temporal),
+                    read_only=True,
+                    data_only=True,
+                )
+                try:
+                    for hoja in libro.worksheets:
+                        resumen_hojas.append(
+                            (hoja.title, hoja.max_row or 0, hoja.max_column or 0)
+                        )
+                finally:
+                    libro.close()
+
+            if not resumen_hojas:
+                raise RuntimeError("El Excel descargado no contiene hojas.")
+            if not any(filas > 0 and columnas > 0 for _, filas, columnas in resumen_hojas):
+                raise RuntimeError(
+                    "El Excel descargado no contiene ninguna hoja con celdas."
+                )
 
             temporal.replace(destination)
         finally:
@@ -579,10 +650,12 @@ class Command(BaseCommand):
         ).as_posix()
 
         logger.info(
-            "Excel RDEP guardado | job=%s | archivo=%s | bytes=%s | sha256=%s",
+            "Excel RDEP guardado y abierto correctamente | job=%s | archivo=%s "
+            "| bytes=%s | hojas=%s | sha256=%s",
             job.pk,
             destination,
             destination.stat().st_size,
+            resumen_hojas,
             digest,
         )
         return {
