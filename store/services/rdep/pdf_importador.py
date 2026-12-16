@@ -154,7 +154,7 @@ def parsear_documento_rdep_pdf(pdf_bytes):
         raise ValueError("No se encontró el Total General declarado en el PDF.")
 
     total_extraido = sum(
-        (_decimal_ecuatoriano(fila["importe"]) for fila in filas),
+        (Decimal(str(fila["importe"])) for fila in filas),
         Decimal("0.00"),
     ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     if abs(total_extraido - total_general) > Decimal("0.02"):
