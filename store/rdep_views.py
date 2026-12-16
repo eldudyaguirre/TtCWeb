@@ -167,6 +167,7 @@ def proceso(request, ruc, proceso_id):
         "proceso": proceso_obj,
         "trabajadores": trabajadores,
         "total_trabajadores": len(trabajadores),
+        "grupos_consolidados": (proceso_obj.validaciones or {}).get("grupos_consolidados", len(trabajadores) + len(excluded_owner)),
         "trabajadores_incluidos": len(incluidos),
         "excluidos_total": len(excluded_owner) + len(mandatarios),
         "excluidos_titulares": excluded_owner,
