@@ -18,11 +18,12 @@ from django.views.decorators.http import require_POST
 
 from .models import Cliente
 from .models.archivo import Archivo
-from .models.rdep import RdepProceso, RdepTrabajador
+from .models.rdep import RdepDocumentoPDF, RdepProceso, RdepTrabajador
 from .services.archivos.storage import data_root
 from .services.rdep.campos import FIELD_GROUPS
 from .services.rdep.importador import cargo_sugiere_gerencia, importar_planillas, money
 from .services.rdep.xml import generar_xml_rdep
+from .services.rdep.pdf_importador import parsear_documento_rdep_pdf
 
 logger = logging.getLogger(__name__)
 
@@ -162,6 +163,28 @@ def proceso(request, ruc, proceso_id):
         if item.revisado and (item.datos or {}).get("rdep_clasificacion", "DEPENDENCIA") != "PENDIENTE"
     )
     excluded_owner = (proceso_obj.validaciones or {}).get("excluidos", [])
+    trabajadores_por_id = {
+        item.identificacion: item
+        for item in trabajadores
+        if (item.datos or {}).get("rdep_clasificacion", "DEPENDENCIA") != "MANDATARIO"
+    }
+    documentos_pdf = list(proceso_obj.pdf_documentos.select_related("archivo").all())
+    for documento in documentos_pdf:
+        preview = []
+        for fila in documento.filas or []:
+            trabajador_pdf = trabajadores_por_id.get(fila.get("identificacion"))
+            preview.append({
+                **fila,
+                "coincide": trabajador_pdf is not None,
+                "nombre_rdep": (
+                    f"{trabajador_pdf.apellidos} {trabajador_pdf.nombres}"
+                    if trabajador_pdf else ""
+                ),
+            })
+        documento.preview_filas = preview
+        documento.filas_coincidentes = sum(1 for fila in preview if fila["coincide"])
+        documento.filas_sin_coincidencia = len(preview) - documento.filas_coincidentes
+
     return render(request, "admin/rdep_proceso.html", {
         "cliente": cliente,
         "proceso": proceso_obj,
@@ -176,6 +199,7 @@ def proceso(request, ruc, proceso_id):
         "revisados": revisados,
         "pendientes": len(pendientes_ids),
         "puede_generar": bool(incluidos) and not pendientes_ids,
+        "documentos_pdf": documentos_pdf,
     })
 
 
@@ -351,6 +375,242 @@ def generar(request, ruc, proceso_id):
         logger.exception("Error al generar XML RDEP proceso %s", proceso_id)
         messages.error(request, f"No se pudo generar el XML: {exc}")
     return redirect("rdep_proceso", ruc=ruc, proceso_id=proceso_id)
+
+
+@require_POST
+def subir_pdf(request, ruc, proceso_id):
+    """Carga y valida un PDF DT/DC/UT; todavía no modifica los importes del RDEP."""
+    if not _admin(request):
+        return redirect("admin_login")
+    cliente, proceso_obj = _get_proceso(ruc, proceso_id)
+    uploaded = request.FILES.get("archivo_pdf")
+    if not uploaded:
+        messages.error(request, "Selecciona un archivo PDF.")
+        return redirect("rdep_proceso", ruc=ruc, proceso_id=proceso_id)
+    if not uploaded.name.lower().endswith(".pdf"):
+        messages.error(request, "Solo se admiten archivos con extensión .pdf.")
+        return redirect("rdep_proceso", ruc=ruc, proceso_id=proceso_id)
+    if uploaded.size > 20 * 1024 * 1024:
+        messages.error(request, "El PDF supera el límite permitido de 20 MB.")
+        return redirect("rdep_proceso", ruc=ruc, proceso_id=proceso_id)
+
+    pdf_bytes = uploaded.read()
+    sha = hashlib.sha256(pdf_bytes).hexdigest()
+    try:
+        if RdepDocumentoPDF.objects.filter(proceso=proceso_obj, sha256=sha).exists():
+            raise ValueError("Este mismo PDF ya fue cargado en este proceso RDEP.")
+        datos = parsear_documento_rdep_pdf(pdf_bytes)
+        ruc_cliente = "".join(str(cliente.ruccedcli).split())
+        if datos["ruc_declarado"] != ruc_cliente:
+            raise ValueError(
+                f"El PDF pertenece al RUC {datos['ruc_declarado']}, pero el proceso es del RUC {ruc_cliente}."
+            )
+
+        carpeta = (
+            data_root()
+            / ruc_cliente
+            / "anexos"
+            / "rdep"
+            / str(proceso_obj.anio)
+            / "pdf_origen"
+        )
+        carpeta.mkdir(parents=True, exist_ok=True)
+        nombre_base = re.sub(r"[^A-Za-z0-9_-]+", "_", Path(uploaded.name).stem)[:90] or "declaracion"
+        nombre_fisico = f"{nombre_base}_{sha[:12]}.pdf"
+        destino = carpeta / nombre_fisico
+        ruta_relativa = (
+            Path(ruc_cliente)
+            / "anexos"
+            / "rdep"
+            / str(proceso_obj.anio)
+            / "pdf_origen"
+            / nombre_fisico
+        ).as_posix()
+        destino.write_bytes(pdf_bytes)
+        try:
+            with transaction.atomic():
+                archivo = Archivo.objects.create(
+                    cliente=cliente,
+                    tipo=Archivo.Tipo.DOCUMENTO,
+                    nombre_original=Path(uploaded.name).name[:255],
+                    nombre_fisico=nombre_fisico,
+                    ruta_relativa=ruta_relativa,
+                    extension=".pdf",
+                    mime_type="application/pdf",
+                    tamano=len(pdf_bytes),
+                    sha256=sha,
+                    creado_por=None,
+                    activo=True,
+                )
+                documento = RdepDocumentoPDF.objects.create(
+                    proceso=proceso_obj,
+                    archivo=archivo,
+                    tipo_documento=datos["tipo_documento"],
+                    numero_formulario=datos["numero_formulario"],
+                    ruc_declarado=datos["ruc_declarado"],
+                    periodo_desde=datos["periodo_desde"],
+                    periodo_hasta=datos["periodo_hasta"],
+                    total_general=datos["total_general"],
+                    total_extraido=datos["total_extraido"],
+                    total_registros=datos["total_registros"],
+                    sha256=sha,
+                    filas=datos["filas"],
+                    resultado={
+                        "descripcion": datos["descripcion"],
+                        "estado_formulario": datos["estado_formulario"],
+                        "campo_xml": datos["campo_xml"],
+                    },
+                )
+        except Exception:
+            destino.unlink(missing_ok=True)
+            raise
+
+        messages.success(
+            request,
+            f"PDF analizado: {datos['descripcion']}, formulario {datos['numero_formulario']}. "
+            f"{datos['total_registros']} filas y total $\{datos['total_extraido']:.2f}. "
+            "Revisa las coincidencias antes de aplicar.",
+        )
+        return redirect("rdep_proceso", ruc=ruc, proceso_id=proceso_obj.pk)
+    except Exception as exc:
+        logger.exception("Error al importar PDF RDEP proceso %s", proceso_id)
+        messages.error(request, f"No se pudo analizar el PDF: {exc}")
+        return redirect("rdep_proceso", ruc=ruc, proceso_id=proceso_obj.pk)
+
+
+@require_POST
+def aplicar_pdf(request, ruc, proceso_id, documento_id):
+    """Aplica los importes confirmados al trabajador RDEP por identificación."""
+    if not _admin(request):
+        return redirect("admin_login")
+    cliente, proceso_obj = _get_proceso(ruc, proceso_id)
+    documento = get_object_or_404(
+        RdepDocumentoPDF,
+        pk=documento_id,
+        proceso=proceso_obj,
+    )
+    if documento.estado == RdepDocumentoPDF.Estado.APLICADO:
+        messages.error(request, "Este formulario PDF ya fue aplicado. No se puede importar dos veces.")
+        return redirect("rdep_proceso", ruc=ruc, proceso_id=proceso_id)
+    if request.POST.get("confirmar_ejercicio") != "on":
+        messages.error(
+            request,
+            f"Confirma que los valores de este formulario fueron pagados durante el ejercicio RDEP {proceso_obj.anio}.",
+        )
+        return redirect("rdep_proceso", ruc=ruc, proceso_id=proceso_id)
+
+    modo = request.POST.get("modo_aplicacion", "REEMPLAZAR").upper()
+    if modo not in {"REEMPLAZAR", "SUMAR"}:
+        messages.error(request, "El modo de aplicación no es válido.")
+        return redirect("rdep_proceso", ruc=ruc, proceso_id=proceso_id)
+
+    campo = {
+        RdepDocumentoPDF.Tipo.DECIMO_TERCERO: "decimTer",
+        RdepDocumentoPDF.Tipo.DECIMO_CUARTO: "decimCuar",
+        RdepDocumentoPDF.Tipo.UTILIDADES: "partUtil",
+    }[documento.tipo_documento]
+    aplicados = []
+    no_encontrados = []
+    excluidos = []
+    with transaction.atomic():
+        trabajadores = {
+            item.identificacion: item
+            for item in RdepTrabajador.objects.select_for_update().filter(proceso=proceso_obj)
+        }
+        for fila in documento.filas or []:
+            trabajador = trabajadores.get(fila["identificacion"])
+            if not trabajador:
+                no_encontrados.append(fila["identificacion"])
+                continue
+            if (trabajador.datos or {}).get("rdep_clasificacion") == "MANDATARIO":
+                excluidos.append(fila["identificacion"])
+                continue
+
+            datos_trabajador = dict(trabajador.datos or {})
+            valor_pdf = money(fila["importe"])
+            valor_anterior = money(datos_trabajador.get(campo, "0.00"))
+            valor_final = (
+                (valor_anterior + valor_pdf).quantize(Decimal("0.01"))
+                if modo == "SUMAR" else valor_pdf
+            )
+            datos_trabajador[campo] = format(valor_final, ".2f")
+
+            datos_origen = dict(trabajador.datos_origen or {})
+            fuentes = list(datos_origen.get("fuentes_valores_pdf", []))
+            fuentes.append({
+                "documento_id": documento.pk,
+                "tipo_documento": documento.tipo_documento,
+                "numero_formulario": documento.numero_formulario,
+                "archivo": documento.archivo.nombre_original,
+                "sha256": documento.sha256,
+                "pagina": fila.get("pagina"),
+                "campo_xml": campo,
+                "valor_documento": format(valor_pdf, ".2f"),
+                "valor_anterior": format(valor_anterior, ".2f"),
+                "valor_aplicado": format(valor_final, ".2f"),
+                "modo": modo,
+                "periodo_desde": documento.periodo_desde.isoformat(),
+                "periodo_hasta": documento.periodo_hasta.isoformat(),
+            })
+            datos_origen["fuentes_valores_pdf"] = fuentes
+            trabajador.datos = datos_trabajador
+            trabajador.datos_origen = datos_origen
+            trabajador.revisado = False
+            trabajador.save(update_fields=["datos", "datos_origen", "revisado", "actualizado_en"])
+            aplicados.append({
+                "identificacion": trabajador.identificacion,
+                "valor_documento": format(valor_pdf, ".2f"),
+                "valor_anterior": format(valor_anterior, ".2f"),
+                "valor_final": format(valor_final, ".2f"),
+            })
+
+        documento.estado = RdepDocumentoPDF.Estado.APLICADO
+        documento.modo_aplicacion = modo
+        documento.aplicado_en = timezone.now()
+        documento.resultado = {
+            **(documento.resultado or {}),
+            "campo_xml": campo,
+            "modo_aplicacion": modo,
+            "aplicados": aplicados,
+            "no_encontrados": no_encontrados,
+            "trabajadores_excluidos": excluidos,
+        }
+        documento.save(update_fields=["estado", "modo_aplicacion", "aplicado_en", "resultado"])
+
+        if aplicados and proceso_obj.estado == RdepProceso.Estado.XML_GENERADO:
+            proceso_obj.estado = RdepProceso.Estado.BORRADOR
+            proceso_obj.zip_relativo = ""
+            proceso_obj.xml_nombre = ""
+            proceso_obj.validaciones = {
+                **(proceso_obj.validaciones or {}),
+                "xml_xsd": "PENDIENTE",
+                "zip": "DESACTUALIZADO",
+            }
+            proceso_obj.save()
+
+    messages.success(
+        request,
+        f"Formulario {documento.numero_formulario} aplicado: {len(aplicados)} trabajadores actualizados, "
+        f"{len(no_encontrados)} sin coincidencia y {len(excluidos)} excluidos del RDEP. "
+        "Las fichas actualizadas quedaron pendientes de revisión.",
+    )
+    return redirect("rdep_proceso", ruc=ruc, proceso_id=proceso_obj.pk)
+
+
+def descargar_pdf(request, ruc, proceso_id, documento_id):
+    if not _admin(request):
+        return redirect("admin_login")
+    cliente, proceso_obj = _get_proceso(ruc, proceso_id)
+    documento = get_object_or_404(RdepDocumentoPDF, pk=documento_id, proceso=proceso_obj)
+    path = _data_path(documento.archivo.ruta_relativa)
+    if not path.is_file():
+        raise Http404("No se encuentra el PDF original.")
+    return FileResponse(
+        path.open("rb"),
+        as_attachment=False,
+        filename=documento.archivo.nombre_original,
+        content_type="application/pdf",
+    )
 
 
 def descargar_zip(request, ruc, proceso_id):
