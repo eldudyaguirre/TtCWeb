@@ -75,6 +75,7 @@
     <span><strong>{{ documento.filas_coincidentes }}</strong> coincidencias de identificación</span>
     <span><strong>{{ documento.filas_aplicables }}</strong> aptas para aplicar</span>
     <span><strong>{{ documento.filas_pendientes_clasificacion }}</strong> gerencias por clasificar</span>
+    <span><strong>{{ documento.filas_mandatarios_excluidos }}</strong> mandatarios excluidos</span>
     <span><strong>{{ documento.filas_sin_coincidencia }}</strong> sin coincidencia</span>
     <span><strong>$ {{ documento.total_extraido|floatformat:2 }}</strong> total leído de las filas</span>
     <a href="{% url 'rdep_pdf_descargar' ruc=cliente.ruccedcli proceso_id=proceso.pk documento_id=documento.pk %}" target="_blank">Ver PDF original</a>
@@ -119,12 +120,16 @@
       Confirmo que estos importes fueron pagados durante el ejercicio fiscal {{ proceso.anio }} de este RDEP.
      </label>
     </div>
-    {% if documento.tipo_documento == "UTILIDADES" and documento.periodo_hasta.year != proceso.anio %}
-    <p class="rdep-period-warning"><strong>Atención:</strong> el PDF declara utilidades del período {{ documento.periodo_desde|date:"Y" }}. La fecha de registro del formulario no acredita por sí sola la fecha de pago. Aplica estos importes a {{ proceso.anio }} solo si efectivamente fueron percibidos por los trabajadores en ese ejercicio.</p>
+    {% if documento.tipo_documento == "UTILIDADES" %}
+    <p class="rdep-period-warning"><strong>Importante:</strong> el período reportado de utilidades ({{ documento.periodo_desde|date:"d/m/Y" }} al {{ documento.periodo_hasta|date:"d/m/Y" }}) no determina por sí solo el ejercicio del RDEP. Usa el año en que los trabajadores recibieron efectivamente el pago, no el año en que se generaron las utilidades ni la fecha de registro del formulario.</p>
     {% elif documento.periodo_hasta.year != proceso.anio %}
     <p class="rdep-period-warning"><strong>Atención:</strong> el período del PDF termina en {{ documento.periodo_hasta|date:"Y" }}, mientras que el RDEP es {{ proceso.anio }}. Confirma el ejercicio en el que se pagó este valor.</p>
     {% endif %}
+    {% if documento.filas_pendientes_clasificacion %}
+    <button class="rdep-button" type="button" disabled title="Primero clasifica las gerencias">Clasifica las gerencias para continuar</button>
+    {% else %}
     <button class="rdep-button" type="submit" onclick="return confirm('¿Aplicar los valores de este formulario a los trabajadores coincidentes? Las fichas quedarán pendientes de revisión.');">Aplicar valores a trabajadores</button>
+    {% endif %}
    </form>
    {% else %}
    <div class="rdep-pdf-result">
