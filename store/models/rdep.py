@@ -75,6 +75,8 @@ class RdepDocumentoPDF(models.Model):
     class Estado(models.TextChoices):
         PENDIENTE = "PENDIENTE", "Pendiente de aplicación"
         APLICADO = "APLICADO", "Aplicado"
+        REVERSADO = "REVERSADO", "Reversado"
+        REV_PARCIAL = "REV_PARCIAL", "Reversión parcial"
 
     proceso = models.ForeignKey(
         RdepProceso,
@@ -105,6 +107,7 @@ class RdepDocumentoPDF(models.Model):
     modo_aplicacion = models.CharField(max_length=12, blank=True)
     creado_en = models.DateTimeField(auto_now_add=True)
     aplicado_en = models.DateTimeField(null=True, blank=True)
+    revertido_en = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         db_table = "rdep_documentos_pdf"
