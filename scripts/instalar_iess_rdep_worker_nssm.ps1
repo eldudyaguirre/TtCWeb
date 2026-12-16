@@ -59,6 +59,22 @@ if (-not $chromiumExe) {
     throw "No se encontró chrome.exe dentro de $BrowserRoot."
 }
 
+# Confirmar que el mismo Python de TtCWeb reconoce el navegador configurado.
+$BrowserRootAnterior = $env:PLAYWRIGHT_BROWSERS_PATH
+try {
+    $env:PLAYWRIGHT_BROWSERS_PATH = $BrowserRoot
+    & $PythonPath -c "from playwright.sync_api import sync_playwright; import os; p=sync_playwright().start(); ruta=p.chromium.executable_path; print('Chromium reconocido por Playwright:', ruta); print('Existe:', os.path.isfile(ruta)); p.stop()"
+    if ($LASTEXITCODE -ne 0) {
+        throw "Playwright no pudo resolver Chromium con el Python de TtCWeb."
+    }
+} finally {
+    if ($null -eq $BrowserRootAnterior) {
+        Remove-Item Env:PLAYWRIGHT_BROWSERS_PATH -ErrorAction SilentlyContinue
+    } else {
+        $env:PLAYWRIGHT_BROWSERS_PATH = $BrowserRootAnterior
+    }
+}
+
 # Leer TOTALCOUNTS_DATA_ROOT desde Django sin mostrar secretos.
 Push-Location $AppDirectory
 try {
@@ -100,46 +116,36 @@ Write-Host "Chromium: $chromiumExe"
 Write-Host "Almacenamiento: $DataRoot"
 Write-Host "Identidad: LocalSystem (igual que TtCWeb)"
 
-& $Nssm install $ServiceName $PythonPath "manage.py iess_rdep_worker --interval 5"
-if ($LASTEXITCODE -ne 0) {
-    throw "NSSM no pudo crear el servicio."
+function Invoke-NssmCommand {
+    param([string[]]$Arguments)
+    & $Nssm @Arguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "Falló NSSM: $($Arguments -join ' ')"
+    }
 }
 
+Invoke-NssmCommand -Arguments @(
+    "install", $ServiceName, $PythonPath, "manage.py iess_rdep_worker --interval 5"
+)
+
 try {
-    & $Nssm set $ServiceName AppDirectory $AppDirectory
-    if ($LASTEXITCODE -ne 0) { throw "No se pudo configurar AppDirectory." }
-
-    & $Nssm set $ServiceName AppEnvironmentExtra "PLAYWRIGHT_BROWSERS_PATH=$BrowserRoot"
-    if ($LASTEXITCODE -ne 0) { throw "No se pudo configurar PLAYWRIGHT_BROWSERS_PATH." }
-
-    & $Nssm set $ServiceName AppStdout $stdout
-    if ($LASTEXITCODE -ne 0) { throw "No se pudo configurar el log estándar." }
-
-    & $Nssm set $ServiceName AppStderr $stderr
-    if ($LASTEXITCODE -ne 0) { throw "No se pudo configurar el log de errores." }
-
-    & $Nssm set $ServiceName AppRotateFiles 1
-    & $Nssm set $ServiceName AppRotateOnline 1
-    & $Nssm set $ServiceName AppRotateBytes 10485760
-    & $Nssm set $ServiceName AppExit Default Restart
-    & $Nssm set $ServiceName AppRestartDelay 5000
-    & $Nssm set $ServiceName AppKillProcessTree 1
-    & $Nssm set $ServiceName Start SERVICE_AUTO_START
-
-    if ($LASTEXITCODE -ne 0) {
-        throw "No se pudo completar la configuración de recuperación e inicio automático."
-    }
-
-    & $Nssm start $ServiceName
-    if ($LASTEXITCODE -ne 0) {
-        throw "NSSM no pudo iniciar el worker. Revisa los logs."
-    }
+    Invoke-NssmCommand -Arguments @("set", $ServiceName, "AppDirectory", $AppDirectory)
+    Invoke-NssmCommand -Arguments @("set", $ServiceName, "AppEnvironmentExtra", "PLAYWRIGHT_BROWSERS_PATH=$BrowserRoot")
+    Invoke-NssmCommand -Arguments @("set", $ServiceName, "AppStdout", $stdout)
+    Invoke-NssmCommand -Arguments @("set", $ServiceName, "AppStderr", $stderr)
+    Invoke-NssmCommand -Arguments @("set", $ServiceName, "AppRotateFiles", "1")
+    Invoke-NssmCommand -Arguments @("set", $ServiceName, "AppRotateOnline", "1")
+    Invoke-NssmCommand -Arguments @("set", $ServiceName, "AppRotateBytes", "10485760")
+    Invoke-NssmCommand -Arguments @("set", $ServiceName, "AppExit", "Default", "Restart")
+    Invoke-NssmCommand -Arguments @("set", $ServiceName, "AppRestartDelay", "5000")
+    Invoke-NssmCommand -Arguments @("set", $ServiceName, "AppKillProcessTree", "1")
+    Invoke-NssmCommand -Arguments @("set", $ServiceName, "Start", "SERVICE_AUTO_START")
+    Invoke-NssmCommand -Arguments @("start", $ServiceName)
 } catch {
     & $Nssm stop $ServiceName 2>$null | Out-Null
     & $Nssm remove $ServiceName confirm 2>$null | Out-Null
     throw
 }
-
 Start-Sleep -Seconds 3
 $service = Get-CimInstance Win32_Service -Filter "Name='$ServiceName'"
 
