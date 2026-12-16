@@ -163,19 +163,21 @@ def proceso(request, ruc, proceso_id):
         if item.revisado and (item.datos or {}).get("rdep_clasificacion", "DEPENDENCIA") != "PENDIENTE"
     )
     excluded_owner = (proceso_obj.validaciones or {}).get("excluidos", [])
-    trabajadores_por_id = {
-        item.identificacion: item
-        for item in trabajadores
-        if (item.datos or {}).get("rdep_clasificacion", "DEPENDENCIA") != "MANDATARIO"
-    }
+    trabajadores_por_id = {item.identificacion: item for item in trabajadores}
     documentos_pdf = list(proceso_obj.pdf_documentos.select_related("archivo").all())
     for documento in documentos_pdf:
         preview = []
         for fila in documento.filas or []:
             trabajador_pdf = trabajadores_por_id.get(fila.get("identificacion"))
+            clasificacion = (
+                (trabajador_pdf.datos or {}).get("rdep_clasificacion", "DEPENDENCIA")
+                if trabajador_pdf else "NO_ENCONTRADO"
+            )
             preview.append({
                 **fila,
                 "coincide": trabajador_pdf is not None,
+                "en_rdep": trabajador_pdf is not None and clasificacion == "DEPENDENCIA",
+                "requiere_clasificacion": clasificacion == "PENDIENTE",
                 "nombre_rdep": (
                     f"{trabajador_pdf.apellidos} {trabajador_pdf.nombres}"
                     if trabajador_pdf else ""
@@ -183,6 +185,10 @@ def proceso(request, ruc, proceso_id):
             })
         documento.preview_filas = preview
         documento.filas_coincidentes = sum(1 for fila in preview if fila["coincide"])
+        documento.filas_aplicables = sum(1 for fila in preview if fila["en_rdep"])
+        documento.filas_pendientes_clasificacion = sum(
+            1 for fila in preview if fila["requiere_clasificacion"]
+        )
         documento.filas_sin_coincidencia = len(preview) - documento.filas_coincidentes
 
     return render(request, "admin/rdep_proceso.html", {
@@ -517,6 +523,36 @@ def aplicar_pdf(request, ruc, proceso_id, documento_id):
     modo = request.POST.get("modo_aplicacion", "REEMPLAZAR").upper()
     if modo not in {"REEMPLAZAR", "SUMAR"}:
         messages.error(request, "El modo de aplicación no es válido.")
+        return redirect("rdep_proceso", ruc=ruc, proceso_id=proceso_id)
+
+    candidatos_pdf = {
+        item.identificacion: item
+        for item in RdepTrabajador.objects.filter(
+            proceso=proceso_obj,
+            identificacion__in=[fila.get("identificacion") for fila in documento.filas or []],
+        )
+    }
+    pendientes_gerencia = [
+        identificacion
+        for identificacion, trabajador_pdf in candidatos_pdf.items()
+        if (trabajador_pdf.datos or {}).get("rdep_clasificacion") == "PENDIENTE"
+    ]
+    if pendientes_gerencia:
+        messages.error(
+            request,
+            "Antes de aplicar este PDF, clasifica los cargos de gerencia en estas fichas: "
+            + ", ".join(pendientes_gerencia),
+        )
+        return redirect("rdep_proceso", ruc=ruc, proceso_id=proceso_id)
+    elegibles_pdf = [
+        trabajador_pdf for trabajador_pdf in candidatos_pdf.values()
+        if (trabajador_pdf.datos or {}).get("rdep_clasificacion", "DEPENDENCIA") != "MANDATARIO"
+    ]
+    if not elegibles_pdf:
+        messages.error(
+            request,
+            "El PDF no tiene trabajadores coincidentes bajo relación de dependencia en este proceso.",
+        )
         return redirect("rdep_proceso", ruc=ruc, proceso_id=proceso_id)
 
     campo = {
