@@ -559,7 +559,7 @@ class Command(BaseCommand):
                 raise RuntimeError("El Excel descargado está vacío o incompleto.")
 
             firma = temporal.read_bytes()[:8]
-            firma_xls = b"\\xd0\\xcf\\x11\\xe0\\xa1\\xb1\\x1a\\xe1"
+            firma_xls = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
             if extension == ".xlsx" and firma[:2] != b"PK":
                 raise RuntimeError("El archivo .xlsx no tiene una firma ZIP válida.")
             if extension == ".xls" and firma != firma_xls:
@@ -619,7 +619,7 @@ class Command(BaseCommand):
                 type: e.getAttribute("type") || "",
                 value: e.getAttribute("value") || "",
                 text: (e.innerText || e.textContent || "").trim()
-                    .replace(/\\s+/g, " ").slice(0, 250),
+                    .replace(/\s+/g, " ").slice(0, 250),
                 title: e.getAttribute("title") || "",
                 alt: e.getAttribute("alt") || "",
                 href: e.getAttribute("href") || "",
@@ -627,7 +627,7 @@ class Command(BaseCommand):
             }))"""
         )
         controls_path.write_text(
-            f"URL: {page.url}\\nTITULO: {page.title()}\\n"
+            f"URL: {page.url}\nTITULO: {page.title()}\n"
             + __import__("json").dumps(controles, ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
