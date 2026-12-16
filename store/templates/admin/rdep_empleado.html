@@ -1,0 +1,55 @@
+{% extends "admin/base.html" %}
+{% block title %}Editar trabajador RDEP | {{ empleado.identificacion }}{% endblock %}
+{% block content %}
+<div class="admin-breadcrumb"><a class="admin-new-client-button admin-back-button" href="{% url 'iess_rdep_declaracion' ruc=cliente.ruccedcli declaracion_id=declaracion.pk %}">← Volver a trabajadores</a></div>
+<div class="admin-page-header"><div><span class="admin-kicker">RDEP {{ declaracion.anio }} · Revisión individual</span><h1>{{ empleado.apellidos }} {{ empleado.nombres }}</h1><p>{{ empleado.identificacion }} · {{ cliente.nomclient }}</p></div></div>
+{% if errores %}
+<div class="rdep-errors-box"><strong>Validaciones pendientes</strong>{% for error in errores %}<p>• {{ error }}</p>{% endfor %}</div>
+{% endif %}
+{% if empleado.observaciones %}
+<div class="rdep-warning-box"><strong>Advertencias de importación</strong>{% for obs in empleado.observaciones %}<p>• {{ obs }}</p>{% endfor %}</div>
+{% endif %}
+<form method="post" class="rdep-form">
+  {% csrf_token %}
+  <section class="admin-card rdep-edit-panel">
+    <h2>Identificación del trabajador</h2>
+    <div class="rdep-fields">
+      <label>Tipo de identificación<select name="tipo_identificacion" required>{% for value,label in tipo_id_opciones %}<option value="{{ value }}" {% if empleado.tipo_identificacion == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+      <label>Número de identificación<input name="identificacion" value="{{ empleado.identificacion }}" maxlength="13" required></label>
+      <label>Apellidos<input name="apellidos" value="{{ empleado.apellidos }}" maxlength="100" required></label>
+      <label>Nombres<input name="nombres" value="{{ empleado.nombres }}" maxlength="100" required></label>
+    </div>
+  </section>
+  {% for group in field_groups %}
+  <section class="admin-card rdep-edit-panel">
+    <h2>{{ group.title }}</h2>
+    <div class="rdep-fields">
+      {% for field in group.fields %}
+      <label>{{ field.label }}
+        {% if field.choices %}
+          <select name="{{ field.name }}" required>
+            {% for value,label in field.choices %}<option value="{{ value }}" {% if field.value == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select>
+        {% else %}
+          <input
+            name="{{ field.name }}"
+            value="{{ field.value }}"
+            {% if field.money %}type="number" step="0.01" min="0"{% else %}type="text" maxlength="100"{% endif %}
+            {% if field.name != "tipIdDiscap" and field.name != "idDiscap" %}required{% endif %}
+          >
+        {% endif %}
+      </label>
+      {% endfor %}
+    </div>
+  </section>
+  {% endfor %}
+  <section class="admin-card rdep-edit-panel rdep-review">
+    <div><strong>Confirmo que revisé los datos de este trabajador.</strong><p>El XML no podrá generarse hasta que todos los trabajadores estén revisados y pasen las validaciones.</p></div>
+    <label class="rdep-check"><input type="checkbox" name="revisado" {% if empleado.revisado %}checked{% endif %}> Marcar como revisado</label>
+    <button type="submit" class="ats-submit">Guardar trabajador</button>
+  </section>
+</form>
+<style>
+.rdep-form{display:flex;flex-direction:column;gap:16px;margin-top:18px}.rdep-edit-panel{padding:20px}.rdep-edit-panel h2{margin:0 0 16px;font-size:17px}.rdep-fields{display:grid;grid-template-columns:repeat(3,minmax(180px,1fr));gap:14px}.rdep-fields label{display:flex;flex-direction:column;gap:6px;font-size:12px;font-weight:600;color:var(--admin-dark)}.rdep-fields input,.rdep-fields select{width:100%;box-sizing:border-box;padding:10px;border:1px solid var(--admin-border);border-radius:8px;font:inherit;font-weight:400}.rdep-review{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}.rdep-review p{font-size:12px;color:var(--admin-muted);margin:5px 0 0}.rdep-check{display:flex;align-items:center;gap:8px;font-size:13px}.rdep-errors-box,.rdep-warning-box{margin-top:14px;padding:14px 16px;border-radius:8px;font-size:12px}.rdep-errors-box{background:#fff3f3;border:1px solid #edc6c6;color:#992828}.rdep-warning-box{background:#fff8e9;border:1px solid #eed7a4;color:#75510c}.rdep-errors-box p,.rdep-warning-box p{margin:6px 0}@media(max-width:900px){.rdep-fields{grid-template-columns:repeat(2,minmax(160px,1fr))}}@media(max-width:560px){.rdep-fields{grid-template-columns:1fr}}
+</style>
+{% endblock %}
