@@ -536,8 +536,8 @@ def aplicar_pdf(request, ruc, proceso_id, documento_id):
         pk=documento_id,
         proceso=proceso_obj,
     )
-    if documento.estado == RdepDocumentoPDF.Estado.APLICADO:
-        messages.error(request, "Este formulario PDF ya fue aplicado. No se puede importar dos veces.")
+    if documento.estado != RdepDocumentoPDF.Estado.PENDIENTE:
+        messages.error(request, "Este formulario ya fue aplicado o reversado. No se puede aplicar nuevamente.")
         return redirect("rdep_proceso", ruc=ruc, proceso_id=proceso_id)
     if request.POST.get("confirmar_ejercicio") != "on":
         messages.error(
@@ -683,6 +683,129 @@ def aplicar_pdf(request, ruc, proceso_id, documento_id):
         f"{len(no_encontrados)} sin coincidencia, {len(titulares_excluidos)} titulares excluidos y "
         f"{len(mandatarios_excluidos)} mandatarios excluidos. "
         "Las fichas actualizadas quedaron pendientes de revisión.",
+    )
+    return redirect("rdep_proceso", ruc=ruc, proceso_id=proceso_obj.pk)
+
+
+@require_POST
+def revertir_pdf(request, ruc, proceso_id, documento_id):
+    """Revierte únicamente los importes que todavía conservan el valor aplicado por este PDF."""
+    if not _admin(request):
+        return redirect("admin_login")
+    cliente, proceso_obj = _get_proceso(ruc, proceso_id)
+    documento = get_object_or_404(
+        RdepDocumentoPDF,
+        pk=documento_id,
+        proceso=proceso_obj,
+    )
+    if documento.estado != RdepDocumentoPDF.Estado.APLICADO:
+        messages.error(request, "Solo se puede revertir un formulario que esté aplicado completamente.")
+        return redirect("rdep_proceso", ruc=ruc, proceso_id=proceso_id)
+
+    reversados = []
+    conflictos = []
+    with transaction.atomic():
+        trabajadores = {
+            item.identificacion: item
+            for item in RdepTrabajador.objects.select_for_update().filter(
+                proceso=proceso_obj,
+                identificacion__in=[
+                    item.get("identificacion")
+                    for item in (documento.resultado or {}).get("aplicados", [])
+                ],
+            )
+        }
+
+        for registro in (documento.resultado or {}).get("aplicados", []):
+            identificacion = registro.get("identificacion")
+            trabajador = trabajadores.get(identificacion)
+            if not trabajador:
+                conflictos.append({
+                    "identificacion": identificacion,
+                    "motivo": "La ficha del trabajador ya no existe en este proceso.",
+                })
+                continue
+
+            datos = dict(trabajador.datos or {})
+            datos_origen = dict(trabajador.datos_origen or {})
+            fuentes = list(datos_origen.get("fuentes_valores_pdf", []))
+            indice = next(
+                (
+                    i for i, fuente in enumerate(fuentes)
+                    if fuente.get("documento_id") == documento.pk
+                ),
+                None,
+            )
+            if indice is None:
+                conflictos.append({
+                    "identificacion": identificacion,
+                    "motivo": "No se encontró la trazabilidad de este PDF en la ficha.",
+                })
+                continue
+
+            fuente = fuentes[indice]
+            campo = fuente.get("campo_xml")
+            hay_fuente_posterior = any(
+                posterior.get("campo_xml") == campo
+                for posterior in fuentes[indice + 1:]
+            )
+            valor_actual = money(datos.get(campo, "0.00"))
+            valor_aplicado = money(fuente.get("valor_aplicado", "0.00"))
+            if hay_fuente_posterior:
+                conflictos.append({
+                    "identificacion": identificacion,
+                    "motivo": "Existe una importación posterior para el mismo concepto.",
+                })
+                continue
+            if valor_actual != valor_aplicado:
+                conflictos.append({
+                    "identificacion": identificacion,
+                    "motivo": "El valor actual fue modificado después de aplicar el PDF.",
+                })
+                continue
+
+            valor_anterior = money(fuente.get("valor_anterior", "0.00"))
+            datos[campo] = format(valor_anterior, ".2f")
+            fuentes.pop(indice)
+            datos_origen["fuentes_valores_pdf"] = fuentes
+            trabajador.datos = datos
+            trabajador.datos_origen = datos_origen
+            trabajador.revisado = False
+            trabajador.save(update_fields=["datos", "datos_origen", "revisado", "actualizado_en"])
+            reversados.append({
+                "identificacion": identificacion,
+                "campo_xml": campo,
+                "valor_restaurado": format(valor_anterior, ".2f"),
+            })
+
+        estado = (
+            RdepDocumentoPDF.Estado.REV_PARCIAL
+            if conflictos else RdepDocumentoPDF.Estado.REVERSADO
+        )
+        documento.estado = estado
+        documento.revertido_en = timezone.now()
+        documento.resultado = {
+            **(documento.resultado or {}),
+            "revertidos": reversados,
+            "conflictos_reversion": conflictos,
+        }
+        documento.save(update_fields=["estado", "revertido_en", "resultado"])
+
+        if reversados and proceso_obj.estado == RdepProceso.Estado.XML_GENERADO:
+            proceso_obj.estado = RdepProceso.Estado.BORRADOR
+            proceso_obj.zip_relativo = ""
+            proceso_obj.xml_nombre = ""
+            proceso_obj.validaciones = {
+                **(proceso_obj.validaciones or {}),
+                "xml_xsd": "PENDIENTE",
+                "zip": "DESACTUALIZADO",
+            }
+            proceso_obj.save()
+
+    messages.success(
+        request,
+        f"Reversión del formulario {documento.numero_formulario}: "
+        f"{len(reversados)} valores restaurados y {len(conflictos)} conflicto(s) que requieren revisión manual.",
     )
     return redirect("rdep_proceso", ruc=ruc, proceso_id=proceso_obj.pk)
 
