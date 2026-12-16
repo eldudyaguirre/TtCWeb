@@ -18,10 +18,15 @@ def money(value):
         return Decimal("0.00")
     if isinstance(value, str):
         value = value.strip().replace("$", "").replace(",", ".")
+        if not value:
+            return Decimal("0.00")
     try:
-        return Decimal(str(value)).quantize(CENT, rounding=ROUND_HALF_UP)
-    except (InvalidOperation, ValueError, TypeError):
-        return Decimal("0.00")
+        number = Decimal(str(value))
+        if not number.is_finite():
+            raise InvalidOperation
+        return number.quantize(CENT, rounding=ROUND_HALF_UP)
+    except (InvalidOperation, ValueError, TypeError) as exc:
+        raise ValueError(f"Valor numérico inválido en planilla: {value!r}.") from exc
 
 
 def money_text(value):
@@ -112,6 +117,7 @@ def importar_planillas(path, ruc, anio, salario_basico):
             "filas": 0,
             "puestos": set(),
             "aporte_disponible": False,
+            "aporte_faltante_filas": 0,
         })
         grupo["salario"] += salario
         grupo["dias"] += dias
@@ -119,8 +125,10 @@ def importar_planillas(path, ruc, anio, salario_basico):
         grupo["filas"] += 1
         if puesto:
             grupo["puestos"].add(puesto)
-        if aporte > 0:
+        if len(row) > 8 and row[8] not in (None, ""):
             grupo["aporte_disponible"] = True
+        else:
+            grupo["aporte_faltante_filas"] += 1
         filas_leidas += 1
 
     if not grupos:
@@ -142,10 +150,13 @@ def importar_planillas(path, ruc, anio, salario_basico):
             obs = ["Identificación no reconocida como cédula ecuatoriana; confirme tipo C/P/E y formato."]
         if len(apellidos) < 2 or len(nombres) < 2:
             obs.append("Revise la separación de apellidos y nombres.")
+        obs.append("El consolidado IESS no reemplaza nómina ni contiene todos los datos tributarios. Complete ingresos adicionales, utilidades, gastos personales, exoneraciones y valores de impuesto según los soportes del periodo.")
         if grupo["filas"] > 1:
             obs.append(f"Se consolidaron {grupo['filas']} filas de planillas para esta identificación.")
         if not grupo["aporte_disponible"]:
-            obs.append("La columna I no registra aporte personal; se estimó 9,45% del sueldo. Verifique contra el IESS.")
+            obs.append("La columna I no registra aportes; se estimó 9,45% del sueldo. Verifique contra el IESS.")
+        elif grupo["aporte_faltante_filas"]:
+            obs.append(f"La columna I está vacía en {grupo['aporte_faltante_filas']} fila(s); se sumaron únicamente los valores informados.")
             aporte_iess = (grupo["salario"] * Decimal("0.0945")).quantize(CENT, rounding=ROUND_HALF_UP)
         else:
             aporte_iess = grupo["aporte"].quantize(CENT, rounding=ROUND_HALF_UP)
