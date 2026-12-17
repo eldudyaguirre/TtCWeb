@@ -137,8 +137,9 @@ def generar_xml_rdep(ruc, anio, trabajadores, tipo_empleador="PRIVADO_MIXTO", en
                 # El código histórico 01 ("No aplica") se representa como 0 / N,
                 # y no debe llevar identificación de una persona con discapacidad.
                 data["porcentajeDiscap"] = "0"
-                data["tipIdDiscap"] = "N"
-                campos_discapacidad_omitidos.add("idDiscap")
+                # La ficha histórica enumera C/E/P, no existe código N.
+                # Cuando no aplica, se omiten ambos datos de identificación.
+                campos_discapacidad_omitidos.update({"tipIdDiscap", "idDiscap"})
             else:
                 if not porcentaje:
                     raise ValueError(
@@ -160,8 +161,8 @@ def generar_xml_rdep(ruc, anio, trabajadores, tipo_empleador="PRIVADO_MIXTO", en
 
                 if condicion == "02":
                     # Discapacidad del propio trabajador: no se identifica a un tercero.
-                    data["tipIdDiscap"] = "N"
-                    campos_discapacidad_omitidos.add("idDiscap")
+                    # El tipo y número de identificación son solo para dependientes.
+                    campos_discapacidad_omitidos.update({"tipIdDiscap", "idDiscap"})
                 elif condicion in {"03", "04"}:
                     if tipo_id_discapacidad not in {"C", "E", "P"} or not id_discapacidad:
                         raise ValueError(
