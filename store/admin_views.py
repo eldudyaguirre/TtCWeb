@@ -3969,8 +3969,20 @@ def admin_anexo_archivos(request, ruc, modulo):
         ):
             return False
         try:
+            relativo = Path(trabajo.archivo_relativo)
+            if relativo.is_absolute() or '..' in relativo.parts:
+                return False
+            ruta_esperada = (
+                str(trabajo.cliente_id).strip(),
+                'anexos',
+                'rdep',
+                str(trabajo.anio),
+            )
+            if relativo.parts[:4] != ruta_esperada:
+                return False
+
             raiz_datos = data_root().resolve()
-            ruta_excel = (raiz_datos / Path(trabajo.archivo_relativo)).resolve()
+            ruta_excel = (raiz_datos / relativo).resolve()
             ruta_excel.relative_to(raiz_datos)
             return (
                 ruta_excel.suffix.lower() in {'.xls', '.xlsx'}
