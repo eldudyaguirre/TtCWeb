@@ -334,14 +334,20 @@ def trabajador_editar(request, ruc, proceso_id, trabajador_id):
                         and not str((trabajador.datos or {}).get("idDiscap") or "").strip()
                         and str((trabajador.datos or {}).get("porcentajeDiscap") or "").strip() in {"", "0", "0.0", "0.00"}
                     ):
-                        valor = ""
+                        valor = "N"
                     item["choices"] = [
+                        ("N", "No aplica / identificación no requerida (999)"),
                         ("C", "Cédula"),
                         ("E", "Identificación tributaria del exterior"),
                         ("P", "Pasaporte"),
                     ]
                     item["optional"] = True
-                elif field["key"] in {"porcentajeDiscap", "idDiscap"}:
+                elif field["key"] == "idDiscap":
+                    condicion = str((trabajador.datos or {}).get("tipoTrabajDiscap") or "").strip()
+                    if condicion in {"01", "02"}:
+                        valor = "999"
+                    item["optional"] = True
+                elif field["key"] == "porcentajeDiscap":
                     item["optional"] = True
 
             item["value"] = valor
