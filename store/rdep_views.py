@@ -327,6 +327,14 @@ def trabajador_editar(request, ruc, proceso_id, trabajador_id):
                         ("04", "Familiar con discapacidad bajo su cuidado"),
                     ]
                 elif field["key"] == "tipIdDiscap":
+                    condicion = str((trabajador.datos or {}).get("tipoTrabajDiscap") or "").strip()
+                    if condicion in {"01", "02"} or (
+                        condicion == "04"
+                        and str((trabajador.datos or {}).get("tipIdDiscap") or "").upper() == "N"
+                        and not str((trabajador.datos or {}).get("idDiscap") or "").strip()
+                        and str((trabajador.datos or {}).get("porcentajeDiscap") or "").strip() in {"", "0", "0.0", "0.00"}
+                    ):
+                        valor = ""
                     item["choices"] = [
                         ("C", "Cédula"),
                         ("E", "Identificación tributaria del exterior"),
