@@ -119,6 +119,7 @@ class RdepImportTests(SimpleTestCase):
             self.assertNotIn(b"<tipoEmpleador>", xml_bytes)
             self.assertNotIn(b"<enteSegSocial>", xml_bytes)
             self.assertNotIn(b"<numCargRebGastPers>", xml_bytes)
+            self.assertIn(b"<enfcatastro>", xml_bytes)
             self.assertNotIn(b"<rebajaGastosPersonales>", xml_bytes)
             self.assertNotIn(b"<impuestoRentaRebajaGastosPersonales>", xml_bytes)
             self.assertNotIn(b"<deducEduca>", xml_bytes)
@@ -130,6 +131,7 @@ class RdepImportTests(SimpleTestCase):
         self.assertNotIn(b"<tipoEmpleador>", xml_2022)
         self.assertNotIn(b"<enteSegSocial>", xml_2022)
         self.assertNotIn(b"<numCargRebGastPers>", xml_2022)
+        self.assertNotIn(b"<enfcatastro>", xml_2022)
         self.assertIn(b"<rebajaGastosPersonales>", xml_2022)
         self.assertIn(b"<impuestoRentaRebajaGastosPersonales>", xml_2022)
         self.assertNotIn(b"<deducEduca>", xml_2022)
@@ -142,6 +144,7 @@ class RdepImportTests(SimpleTestCase):
         self.assertIn(b"<tipoEmpleador>", xml_2023)
         self.assertIn(b"<enteSegSocial>", xml_2023)
         self.assertIn(b"<numCargRebGastPers>", xml_2023)
+        self.assertIn(b"<enfcatastro>", xml_2023)
         self.assertIn(b"<rebajaGastosPersonales>", xml_2023)
         self.assertTrue(validar_xml_rdep(xml_2023))
 
