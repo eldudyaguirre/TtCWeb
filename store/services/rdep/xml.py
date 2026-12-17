@@ -16,6 +16,7 @@ REBAJA_GASTOS_PERSONALES_FIELDS = {
     "rebajaGastosPersonales",
     "impuestoRentaRebajaGastosPersonales",
 }
+CAMPOS_GASTOS_REEMPLAZADOS_DESDE_2018 = {"deducEduca", "deducArtycult"}
 
 
 def catalogo_xml_rdep(anio):
@@ -136,6 +137,10 @@ def generar_xml_rdep(ruc, anio, trabajadores, tipo_empleador="PRIVADO_MIXTO", en
 
         record = empleado.getparent()
         for field in MONEY_XML_ORDER:
+            if field in CAMPOS_GASTOS_REEMPLAZADOS_DESDE_2018 and anio >= 2018:
+                continue
+            if field == "deduccionTurismo" and anio < 2020:
+                continue
             if field in REBAJA_GASTOS_PERSONALES_FIELDS and anio < 2022:
                 continue
             value = data.get(field)
