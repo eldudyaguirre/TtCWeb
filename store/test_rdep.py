@@ -121,6 +121,10 @@ class RdepImportTests(SimpleTestCase):
             self.assertNotIn(b"<numCargRebGastPers>", xml_bytes)
             self.assertNotIn(b"<rebajaGastosPersonales>", xml_bytes)
             self.assertNotIn(b"<impuestoRentaRebajaGastosPersonales>", xml_bytes)
+            self.assertNotIn(b"<deducEduca>", xml_bytes)
+            self.assertNotIn(b"<deducArtycult>", xml_bytes)
+            self.assertIn(b"<deducEducartcult>", xml_bytes)
+            self.assertIn(b"<deduccionTurismo>", xml_bytes)
 
         xml_2022 = generar_xml_rdep("0102487170001", 2022, [data])
         self.assertNotIn(b"<tipoEmpleador>", xml_2022)
@@ -128,6 +132,10 @@ class RdepImportTests(SimpleTestCase):
         self.assertNotIn(b"<numCargRebGastPers>", xml_2022)
         self.assertIn(b"<rebajaGastosPersonales>", xml_2022)
         self.assertIn(b"<impuestoRentaRebajaGastosPersonales>", xml_2022)
+        self.assertNotIn(b"<deducEduca>", xml_2022)
+        self.assertNotIn(b"<deducArtycult>", xml_2022)
+        self.assertIn(b"<deducEducartcult>", xml_2022)
+        self.assertIn(b"<deduccionTurismo>", xml_2022)
         self.assertTrue(validar_xml_rdep(xml_2022))
 
         xml_2023 = generar_xml_rdep("0102487170001", 2023, [data])
