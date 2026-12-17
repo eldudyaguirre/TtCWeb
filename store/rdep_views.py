@@ -416,7 +416,8 @@ def generar(request, ruc, proceso_id):
         except Exception:
             destination.unlink(missing_ok=True)
             raise
-        messages.success(request, f"XML del ejercicio {proceso_obj.anio} generado con {catalogo[\"nombre\"]}. Puedes descargar el XML individual o el ZIP de respaldo. La validación final de presentación debe realizarse con el programa DIMM/RDEP del SRI para el ejercicio correspondiente.")
+        catalogo_nombre = catalogo["nombre"]
+        messages.success(request, f"XML del ejercicio {proceso_obj.anio} generado con {catalogo_nombre}. Puedes descargar el XML individual o el ZIP de respaldo. La validación final de presentación debe realizarse con el programa DIMM/RDEP del SRI para el ejercicio correspondiente.")
     except Exception as exc:
         logger.exception("Error al generar XML RDEP proceso %s", proceso_id)
         messages.error(request, f"No se pudo generar el XML: {exc}")
