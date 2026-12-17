@@ -102,9 +102,12 @@ class RdepImportTests(SimpleTestCase):
             [result["trabajadores"][0]["datos"]],
         )
         self.assertIn(b"<rdep>", xml_bytes)
-        self.assertIn(b"<tipoTrabajDiscap>04</tipoTrabajDiscap>", xml_bytes)
+        self.assertIn(b"<tipoTrabajDiscap>01</tipoTrabajDiscap>", xml_bytes)
+        self.assertNotIn(b"<porcentajeDiscap>", xml_bytes)
+        self.assertNotIn(b"<tipIdDiscap>", xml_bytes)
+        self.assertNotIn(b"<idDiscap>", xml_bytes)
         self.assertNotIn(b"rdep_clasificacion", xml_bytes)
-        self.assertTrue(validar_xml_rdep(xml_bytes))
+        self.assertTrue(validar_xml_rdep(xml_bytes, anio=2020))
 
     def test_xml_usa_perfil_de_catalogo_segun_ejercicio(self):
         with TemporaryDirectory() as temp:
@@ -115,9 +118,15 @@ class RdepImportTests(SimpleTestCase):
             sheet.append(["", "", "", "", "", "", "", "", ""])
             sheet.append(["", "", "1712345678", "PEREZ GOMEZ JUAN CARLOS", "EMPLEADO", 1200, 30, "", 113.40])
             book.save(path)
-            result = importar_planillas(path, "0102487170001", 2022, Decimal("425.00"))
+            resultado_2022 = importar_planillas(path, "0102487170001", 2022, Decimal("425.00"))
+            resultado_2023 = importar_planillas(path, "0102487170001", 2023, Decimal("425.00"))
 
-        data = result["trabajadores"][0]["datos"]
+        data = resultado_2022["trabajadores"][0]["datos"]
+        data_2023 = resultado_2023["trabajadores"][0]["datos"]
+        self.assertEqual(data["tipoTrabajDiscap"], "01")
+        self.assertEqual(data["tipIdDiscap"], "")
+        self.assertEqual(data_2023["tipoTrabajDiscap"], "04")
+        self.assertEqual(data_2023["tipIdDiscap"], "N")
 
         self.assertEqual(catalogo_xml_rdep(2020)["codigo"], "RDEP_2020_2021")
         self.assertEqual(catalogo_xml_rdep(2021)["codigo"], "RDEP_2020_2021")
@@ -147,15 +156,15 @@ class RdepImportTests(SimpleTestCase):
         self.assertNotIn(b"<deducArtycult>", xml_2022)
         self.assertIn(b"<deducEducartcult>", xml_2022)
         self.assertIn(b"<deduccionTurismo>", xml_2022)
-        self.assertTrue(validar_xml_rdep(xml_2022))
+        self.assertTrue(validar_xml_rdep(xml_2022, anio=2022))
 
-        xml_2023 = generar_xml_rdep("0102487170001", 2023, [data])
+        xml_2023 = generar_xml_rdep("0102487170001", 2023, [data_2023])
         self.assertIn(b"<tipoEmpleador>", xml_2023)
         self.assertIn(b"<enteSegSocial>", xml_2023)
         self.assertIn(b"<numCargRebGastPers>", xml_2023)
         self.assertIn(b"<enfcatastro>", xml_2023)
         self.assertIn(b"<rebajaGastosPersonales>", xml_2023)
-        self.assertTrue(validar_xml_rdep(xml_2023))
+        self.assertTrue(validar_xml_rdep(xml_2023, anio=2023))
 
     def test_rechaza_tipo_de_identificacion_fuera_del_xsd(self):
         with TemporaryDirectory() as temp:
@@ -212,3 +221,52 @@ class IessRdepReviewPathTests(SimpleTestCase):
         )
         with self.assertRaises(Http404):
             _ruta_excel_job(job)
+
+
+    def test_normaliza_datos_heredados_2020_con_codigo_moderno_no_aplica(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "iess.xlsx"
+            book = Workbook()
+            sheet = book.active
+            sheet.append(["", "", "Identificación", "Nombre", "Puesto", "Sueldo", "Días", "", "Aporte"])
+            sheet.append(["", "", "", "", "", "", "", "", ""])
+            sheet.append(["", "", "1400370365", "GUACHICHULCA PENAFIEL MERCY ALEXANDRA", "EMPLEADO", 1200, 30, "", 113.40])
+            book.save(path)
+            result = importar_planillas(path, "0102487170001", 2020, Decimal("400.00"))
+
+        data = dict(result["trabajadores"][0]["datos"])
+        # Simula un borrador anterior a la corrección: código moderno de no-aplica.
+        data["tipoTrabajDiscap"] = "04"
+        data["porcentajeDiscap"] = "0"
+        data["tipIdDiscap"] = "N"
+        data["idDiscap"] = ""
+
+        xml_bytes = generar_xml_rdep("0102487170001", 2020, [data])
+        self.assertIn(b"<idRet>1400370365</idRet>", xml_bytes)
+        self.assertIn(b"<tipoTrabajDiscap>01</tipoTrabajDiscap>", xml_bytes)
+        self.assertNotIn(b"<tipIdDiscap>N</tipIdDiscap>", xml_bytes)
+        self.assertNotIn(b"<porcentajeDiscap>", xml_bytes)
+        self.assertTrue(validar_xml_rdep(xml_bytes, anio=2020))
+
+    def test_conserva_codigo_historico_04_si_es_familiar_con_discapacidad(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "iess.xlsx"
+            book = Workbook()
+            sheet = book.active
+            sheet.append(["", "", "Identificación", "Nombre", "Puesto", "Sueldo", "Días", "", "Aporte"])
+            sheet.append(["", "", "", "", "", "", "", "", ""])
+            sheet.append(["", "", "1712345678", "PEREZ GOMEZ JUAN CARLOS", "EMPLEADO", 1200, 30, "", 113.40])
+            book.save(path)
+            result = importar_planillas(path, "0102487170001", 2020, Decimal("400.00"))
+
+        data = dict(result["trabajadores"][0]["datos"])
+        data["tipoTrabajDiscap"] = "04"
+        data["porcentajeDiscap"] = "45"
+        data["tipIdDiscap"] = "C"
+        data["idDiscap"] = "1712345678"
+
+        xml_bytes = generar_xml_rdep("0102487170001", 2020, [data])
+        self.assertIn(b"<tipoTrabajDiscap>04</tipoTrabajDiscap>", xml_bytes)
+        self.assertIn(b"<porcentajeDiscap>45</porcentajeDiscap>", xml_bytes)
+        self.assertIn(b"<tipIdDiscap>C</tipIdDiscap>", xml_bytes)
+        self.assertIn(b"<idDiscap>1712345678</idDiscap>", xml_bytes)
