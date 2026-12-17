@@ -104,8 +104,8 @@ class RdepImportTests(SimpleTestCase):
         self.assertIn(b"<rdep>", xml_bytes)
         self.assertIn(b"<tipoTrabajDiscap>01</tipoTrabajDiscap>", xml_bytes)
         self.assertIn(b"<porcentajeDiscap>0</porcentajeDiscap>", xml_bytes)
-        self.assertNotIn(b"<tipIdDiscap>", xml_bytes)
-        self.assertNotIn(b"<idDiscap>", xml_bytes)
+        self.assertIn(b"<tipIdDiscap>N</tipIdDiscap>", xml_bytes)
+        self.assertIn(b"<idDiscap>999</idDiscap>", xml_bytes)
         self.assertNotIn(b"rdep_clasificacion", xml_bytes)
         self.assertTrue(validar_xml_rdep(xml_bytes, anio=2020))
 
@@ -245,11 +245,12 @@ class RdepLegacyDisabilityCatalogTests(SimpleTestCase):
         xml_bytes = generar_xml_rdep("0102487170001", 2020, [data])
         self.assertIn(b"<idRet>1400370365</idRet>", xml_bytes)
         self.assertIn(b"<tipoTrabajDiscap>01</tipoTrabajDiscap>", xml_bytes)
-        self.assertNotIn(b"<tipIdDiscap>", xml_bytes)
         self.assertIn(b"<porcentajeDiscap>0</porcentajeDiscap>", xml_bytes)
+        self.assertIn(b"<tipIdDiscap>N</tipIdDiscap>", xml_bytes)
+        self.assertIn(b"<idDiscap>999</idDiscap>", xml_bytes)
         self.assertTrue(validar_xml_rdep(xml_bytes, anio=2020))
 
-    def test_discapacidad_del_propio_trabajador_no_exige_identificacion_de_tercero(self):
+    def test_discapacidad_del_propio_trabajador_usa_tipo_n_y_id_999(self):
         with TemporaryDirectory() as temp:
             path = Path(temp) / "iess.xlsx"
             book = Workbook()
