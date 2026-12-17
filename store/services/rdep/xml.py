@@ -1,4 +1,4 @@
-"""Generador y validador del XML RDEP con el XSD publicado por el SRI."""
+"""Generador y validador del XML RDEP según el catálogo del ejercicio fiscal."""
 
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -12,13 +12,45 @@ from .campos import EMPLOYEE_XML_ORDER, MONEY_XML_ORDER
 XSD_PATH = Path(__file__).parent / "schemas" / "RDEP_2023.xsd"
 _NAME_RE = re.compile(r"^[A-Za-z ]{2,100}$")
 _ID_RE = re.compile(r"^[0-9A-Za-z]{3,13}$")
+REBAJA_GASTOS_PERSONALES_FIELDS = {
+    "rebajaGastosPersonales",
+    "impuestoRentaRebajaGastosPersonales",
+}
 
 
-def _text(value, field):
-    result = str(value if value is not None else "").strip()
-    if not result:
-        raise ValueError(f"El campo {field} es obligatorio.")
-    return result
+def catalogo_xml_rdep(anio):
+    """Devuelve el perfil de etiquetas correspondiente al ejercicio fiscal."""
+    try:
+        anio = int(anio)
+    except (TypeError, ValueError):
+        raise ValueError("El ejercicio fiscal no es válido.")
+
+    if anio in {2020, 2021}:
+        return {
+            "codigo": "RDEP_2020_2021",
+            "nombre": "Formato histórico RDEP 2020–2021",
+            "descripcion": (
+                "Formato anterior a la reforma aplicable al ejercicio 2022. "
+                "No incluye rebaja de gastos personales ni campos incorporados en 2023."
+            ),
+        }
+    if anio == 2022:
+        return {
+            "codigo": "RDEP_2022",
+            "nombre": "Formato RDEP 2022",
+            "descripcion": (
+                "Incluye rebaja de impuesto a la renta por gastos personales. "
+                "No incluye los campos estructurales incorporados desde 2023."
+            ),
+        }
+    return {
+        "codigo": "RDEP_2023_ACTUAL",
+        "nombre": "Formato RDEP 2023 y posteriores",
+        "descripcion": (
+            "Incluye tipo de empleador, ente de seguridad social y número de cargas "
+            "para rebaja de gastos personales."
+        ),
+    }
 
 
 def _decimal(value, field):
@@ -38,7 +70,7 @@ def _schema():
 
 
 def generar_xml_rdep(ruc, anio, trabajadores, tipo_empleador="PRIVADO_MIXTO", ente_seg_social="IESS"):
-    """Construye el documento y lo valida contra el XSD local del SRI."""
+    """Construye el XML omitiendo etiquetas que aún no pertenecían al catálogo del año."""
     ruc = str(ruc).strip()
     if not re.fullmatch(r"\d{13}", ruc):
         raise ValueError("El RUC del empleador debe contener exactamente 13 dígitos.")
@@ -56,11 +88,14 @@ def generar_xml_rdep(ruc, anio, trabajadores, tipo_empleador="PRIVADO_MIXTO", en
     if not trabajadores:
         raise ValueError("No existen trabajadores para generar el RDEP.")
 
+    # Los datos del empleador y las cargas familiares se incorporaron en la
+    # nueva estructura del ejercicio 2023. En 2020–2022 no deben exportarse.
     root = etree.Element("rdep")
     etree.SubElement(root, "numRuc").text = ruc
     etree.SubElement(root, "anio").text = str(anio)
-    etree.SubElement(root, "tipoEmpleador").text = tipo_empleador
-    etree.SubElement(root, "enteSegSocial").text = ente_seg_social
+    if anio >= 2023:
+        etree.SubElement(root, "tipoEmpleador").text = tipo_empleador
+        etree.SubElement(root, "enteSegSocial").text = ente_seg_social
     section = etree.SubElement(root, "retRelDep")
 
     vistos = set()
@@ -68,6 +103,8 @@ def generar_xml_rdep(ruc, anio, trabajadores, tipo_empleador="PRIVADO_MIXTO", en
         data = dict(getattr(trabajador, "datos", trabajador))
         empleado = etree.SubElement(etree.SubElement(section, "datRetRelDep"), "empleado")
         for field in EMPLOYEE_XML_ORDER:
+            if field == "numCargRebGastPers" and anio < 2023:
+                continue
             value = data.get(field)
             if field == "idDiscap" and not str(value or "").strip():
                 continue
@@ -75,16 +112,11 @@ def generar_xml_rdep(ruc, anio, trabajadores, tipo_empleador="PRIVADO_MIXTO", en
                 if field in {"enfcatastro", "numCargRebGastPers", "idDiscap"}:
                     continue
                 raise ValueError(f"Trabajador {data.get('idRet', '?')}: falta {field}.")
-            if field == "numCargRebGastPers":
+            if field in {"numCargRebGastPers", "porcentajeDiscap"}:
                 try:
                     value = str(int(value))
                 except (TypeError, ValueError):
-                    raise ValueError("numCargRebGastPers debe ser un entero.")
-            elif field == "porcentajeDiscap":
-                try:
-                    value = str(int(value))
-                except (TypeError, ValueError):
-                    raise ValueError("porcentajeDiscap debe ser un entero.")
+                    raise ValueError(f"{field} debe ser un entero.")
             else:
                 value = str(value).strip()
             if field in {"apellidoTrab", "nombreTrab"} and not _NAME_RE.fullmatch(value):
@@ -104,10 +136,18 @@ def generar_xml_rdep(ruc, anio, trabajadores, tipo_empleador="PRIVADO_MIXTO", en
 
         record = empleado.getparent()
         for field in MONEY_XML_ORDER:
+            if field in REBAJA_GASTOS_PERSONALES_FIELDS and anio < 2022:
+                continue
             value = data.get(field)
             if value in (None, ""):
-                # Los campos opcionales pueden omitirse en XSD.
-                if field in {"deducEduca", "deducArtycult", "deduccionTurismo"}:
+                # Estos campos son opcionales en el XSD de referencia.
+                if field in {
+                    "deducEduca",
+                    "deducArtycult",
+                    "deduccionTurismo",
+                    "rebajaGastosPersonales",
+                    "impuestoRentaRebajaGastosPersonales",
+                }:
                     continue
                 raise ValueError(f"Trabajador {ident}: falta el campo monetario {field}.")
             if field == "sisSalNet":
@@ -126,12 +166,14 @@ def generar_xml_rdep(ruc, anio, trabajadores, tipo_empleador="PRIVADO_MIXTO", en
         standalone=True,
         pretty_print=True,
     )
+    # El XSD de referencia admite los campos incorporados posteriormente como
+    # opcionales, por lo que también permite validar sus subconjuntos históricos.
     validar_xml_rdep(xml_bytes)
     return xml_bytes
 
 
 def validar_xml_rdep(xml_bytes):
-    """Lanza ValueError con el detalle del XSD si el documento no es válido."""
+    """Lanza ValueError con el detalle del XSD de referencia si el documento no es válido."""
     schema = _schema()
     try:
         document = etree.fromstring(xml_bytes, parser=etree.XMLParser(resolve_entities=False, no_network=True))
