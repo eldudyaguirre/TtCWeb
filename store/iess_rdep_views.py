@@ -72,6 +72,15 @@ def _ruta_excel_job(job):
     if relativo.is_absolute() or ".." in relativo.parts:
         raise Http404("La ruta del Excel de la consulta no es válida.")
 
+    ruta_esperada = (
+        str(job.cliente_id).strip(),
+        "anexos",
+        "rdep",
+        str(job.anio),
+    )
+    if relativo.parts[:4] != ruta_esperada:
+        raise Http404("El Excel no corresponde al cliente y periodo de esta consulta.")
+
     raiz = data_root().resolve()
     archivo = (raiz / relativo).resolve()
     try:
