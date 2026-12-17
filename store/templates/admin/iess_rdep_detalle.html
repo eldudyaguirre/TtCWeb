@@ -1,0 +1,100 @@
+{% extends "admin/base.html" %}
+{% block title %}Consulta IESS {{ job.anio }} | {{ cliente.nomclient }}{% endblock %}
+{% block content %}
+<div class="admin-breadcrumb">
+ <a class="admin-new-client-button admin-back-button" href="{% url 'admin_anexo_archivos' ruc=cliente.ruccedcli modulo='rdep' %}?periodo_rdep={{ job.anio }}">← Consultas IESS / Documentación RDEP</a>
+</div>
+<div class="admin-page-header">
+ <div>
+  <span class="admin-kicker">CONSULTA IESS · EJERCICIO FISCAL {{ job.anio }}</span>
+  <h1>Trabajadores de la consulta</h1>
+  <p>{{ cliente.nomclient }} · {{ cliente.ruccedcli }}</p>
+ </div>
+ <span class="admin-report-count">Consulta #{{ job.pk }}</span>
+</div>
+
+<div class="rdep-panel" style="margin-bottom:18px">
+ <div class="rdep-stats">
+  <div><small>Filas leídas del IESS</small><strong>{{ filas_leidas }}</strong></div>
+  <div><small>Identificaciones consolidadas</small><strong>{{ grupos_consolidados }}</strong></div>
+  <div><small>Trabajadores incluidos</small><strong>{{ trabajadores_total }}</strong></div>
+  <div><small>Titulares excluidos</small><strong>{{ excluidos|length }}</strong></div>
+  <div><small>Remuneración acumulada</small><strong>$ {{ total_sueldos|floatformat:2 }}</strong></div>
+  <div><small>Aportes IESS registrados</small><strong>$ {{ total_aportes|floatformat:2 }}</strong></div>
+ </div>
+ <div style="margin-top:14px;font-size:12px;color:var(--admin-muted)">
+  <strong>Archivo:</strong> {{ archivo_nombre }} ·
+  <strong>Solicitado:</strong> {{ job.creado_en|date:"d/m/Y H:i" }} ·
+  <strong>Completado:</strong> {{ job.terminado_en|date:"d/m/Y H:i"|default:"—" }}
+ </div>
+</div>
+
+<div class="admin-card" style="padding:20px;margin-bottom:18px">
+ <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+  <div><h2 style="margin:0">Listado de trabajadores</h2><p style="margin:5px 0 0;color:var(--admin-muted);font-size:12px">Información agrupada por identificación desde el Excel de esta consulta. No modifica ni crea un borrador RDEP.</p></div>
+  <form method="get" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap">
+   <div class="ats-field"><label for="iess-q">Buscar cédula, nombre o puesto</label><input id="iess-q" name="q" type="search" value="{{ busqueda }}" placeholder="Escribe para buscar"></div>
+   <button type="submit" class="ats-filter-button">Buscar</button>
+   {% if busqueda %}<a class="ats-filter-button" href="{% url 'iess_rdep_ver' ruc=cliente.ruccedcli job_id=job.pk %}" style="text-decoration:none">Limpiar</a>{% endif %}
+  </form>
+ </div>
+
+ <div class="ats-table-wrap" style="margin-top:14px">
+  <table class="ats-table">
+   <thead><tr><th>#</th><th>Identificación</th><th>Trabajador</th><th>Puesto(s)</th><th>Filas IESS</th><th>Sueldo acumulado</th><th>Días</th><th>Aporte IESS</th></tr></thead>
+   <tbody>
+   {% for trabajador in trabajadores %}
+    <tr>
+     <td>{{ trabajador.orden }}</td>
+     <td>{{ trabajador.identificacion }}</td>
+     <td><strong>{{ trabajador.apellidos }} {{ trabajador.nombres }}</strong></td>
+     <td>{% for puesto in trabajador.datos_origen.puestos %}{{ puesto }}{% if not forloop.last %}, {% endif %}{% empty %}—{% endfor %}</td>
+     <td>{{ trabajador.datos_origen.filas_iess }}</td>
+     <td>$ {{ trabajador.datos.suelSal|floatformat:2 }}</td>
+     <td>{{ trabajador.datos_origen.dias_acumulados }}</td>
+     <td>$ {{ trabajador.datos_origen.aporte_iess_excel|floatformat:2 }}{% if trabajador.datos_origen.aporte_iess_estimado %}<small>Estimado; el Excel no informó aportes.</small>{% endif %}</td>
+    </tr>
+    <tr>
+     <td colspan="8" style="padding-top:0">
+      <details>
+       <summary style="cursor:pointer;color:var(--admin-primary);font-weight:600">Ver detalle de {{ trabajador.identificacion }}</summary>
+       <div style="padding:12px 4px;display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px">
+        <div><small>Apellidos y nombres originales</small><div>{{ trabajador.datos_origen.nombre_original|default:"Se normalizaron desde el Excel" }}</div></div>
+        <div><small>Clasificación preliminar</small><div>{{ trabajador.datos.rdep_clasificacion }}</div></div>
+        <div><small>Décimo tercero preliminar</small><div>$ {{ trabajador.datos.decimTer|floatformat:2 }}</div></div>
+        <div><small>Décimo cuarto</small><div>$ {{ trabajador.datos.decimCuar|floatformat:2 }} (sin SBU ingresado)</div></div>
+        <div><small>Fondo de reserva preliminar</small><div>$ {{ trabajador.datos.fondoReserva|floatformat:2 }}</div></div>
+        <div><small>Aporte IESS utilizado</small><div>$ {{ trabajador.datos.apoPerIess|floatformat:2 }}</div></div>
+       </div>
+       {% if trabajador.observaciones %}
+       <strong>Observaciones</strong><ul>{% for observacion in trabajador.observaciones %}<li>{{ observacion }}</li>{% endfor %}</ul>
+       {% endif %}
+      </details>
+     </td>
+    </tr>
+   {% empty %}
+    <tr><td colspan="8" style="text-align:center;padding:24px">No se encontraron trabajadores para el criterio indicado.</td></tr>
+   {% endfor %}
+   </tbody>
+  </table>
+ </div>
+</div>
+
+{% if excluidos %}
+<div class="admin-card" style="padding:20px;margin-bottom:18px">
+ <h2 style="margin-top:0">Registros excluidos del listado RDEP</h2>
+ <p style="color:var(--admin-muted);font-size:12px">Se muestran por separado para no perder la trazabilidad de lo recibido desde el IESS.</p>
+ <div class="ats-table-wrap"><table class="ats-table">
+  <thead><tr><th>Identificación</th><th>Nombre original</th><th>Filas</th><th>Sueldo consolidado</th><th>Motivo</th></tr></thead>
+  <tbody>{% for item in excluidos %}<tr><td>{{ item.identificacion }}</td><td>{{ item.nombre }}</td><td>{{ item.filas_iess }}</td><td>$ {{ item.sueldo_consolidado }}</td><td>{{ item.motivo }}</td></tr>{% endfor %}</tbody>
+ </table></div>
+</div>
+{% endif %}
+
+{% if advertencias %}
+<div class="admin-card" style="padding:18px;margin-bottom:18px">
+ <h3 style="margin-top:0">Notas de la importación</h3>
+ <ul>{% for advertencia in advertencias %}<li>{{ advertencia }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+{% endblock %}
