@@ -6,7 +6,7 @@ from django.test import SimpleTestCase
 from openpyxl import Workbook
 
 from store.services.rdep.importador import clean_identifier, importar_planillas
-from store.services.rdep.xml import generar_xml_rdep, validar_xml_rdep
+from store.services.rdep.xml import catalogo_xml_rdep, generar_xml_rdep, validar_xml_rdep
 
 
 class RdepImportTests(SimpleTestCase):
@@ -96,6 +96,46 @@ class RdepImportTests(SimpleTestCase):
         self.assertIn(b"<tipoTrabajDiscap>04</tipoTrabajDiscap>", xml_bytes)
         self.assertNotIn(b"rdep_clasificacion", xml_bytes)
         self.assertTrue(validar_xml_rdep(xml_bytes))
+
+    def test_xml_usa_perfil_de_catalogo_segun_ejercicio(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "iess.xlsx"
+            book = Workbook()
+            sheet = book.active
+            sheet.append(["", "", "Identificación", "Nombre", "Puesto", "Sueldo", "Días", "", "Aporte"])
+            sheet.append(["", "", "", "", "", "", "", "", ""])
+            sheet.append(["", "", "1712345678", "PEREZ GOMEZ JUAN CARLOS", "EMPLEADO", 1200, 30, "", 113.40])
+            book.save(path)
+            result = importar_planillas(path, "0102487170001", 2022, Decimal("425.00"))
+
+        data = result["trabajadores"][0]["datos"]
+
+        self.assertEqual(catalogo_xml_rdep(2020)["codigo"], "RDEP_2020_2021")
+        self.assertEqual(catalogo_xml_rdep(2021)["codigo"], "RDEP_2020_2021")
+        self.assertEqual(catalogo_xml_rdep(2022)["codigo"], "RDEP_2022")
+
+        for anio in (2020, 2021):
+            xml_bytes = generar_xml_rdep("0102487170001", anio, [data])
+            self.assertNotIn(b"<tipoEmpleador>", xml_bytes)
+            self.assertNotIn(b"<enteSegSocial>", xml_bytes)
+            self.assertNotIn(b"<numCargRebGastPers>", xml_bytes)
+            self.assertNotIn(b"<rebajaGastosPersonales>", xml_bytes)
+            self.assertNotIn(b"<impuestoRentaRebajaGastosPersonales>", xml_bytes)
+
+        xml_2022 = generar_xml_rdep("0102487170001", 2022, [data])
+        self.assertNotIn(b"<tipoEmpleador>", xml_2022)
+        self.assertNotIn(b"<enteSegSocial>", xml_2022)
+        self.assertNotIn(b"<numCargRebGastPers>", xml_2022)
+        self.assertIn(b"<rebajaGastosPersonales>", xml_2022)
+        self.assertIn(b"<impuestoRentaRebajaGastosPersonales>", xml_2022)
+        self.assertTrue(validar_xml_rdep(xml_2022))
+
+        xml_2023 = generar_xml_rdep("0102487170001", 2023, [data])
+        self.assertIn(b"<tipoEmpleador>", xml_2023)
+        self.assertIn(b"<enteSegSocial>", xml_2023)
+        self.assertIn(b"<numCargRebGastPers>", xml_2023)
+        self.assertIn(b"<rebajaGastosPersonales>", xml_2023)
+        self.assertTrue(validar_xml_rdep(xml_2023))
 
     def test_rechaza_tipo_de_identificacion_fuera_del_xsd(self):
         with TemporaryDirectory() as temp:
