@@ -3,7 +3,7 @@
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from io import BytesIO
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 import hashlib
 import logging
 import re
@@ -22,7 +22,7 @@ from .models.rdep import RdepDocumentoPDF, RdepProceso, RdepTrabajador
 from .services.archivos.storage import data_root
 from .services.rdep.campos import FIELD_GROUPS
 from .services.rdep.importador import cargo_sugiere_gerencia, importar_planillas, money
-from .services.rdep.xml import generar_xml_rdep
+from .services.rdep.xml import catalogo_xml_rdep, generar_xml_rdep
 from .services.rdep.pdf_importador import parsear_documento_rdep_pdf
 
 logger = logging.getLogger(__name__)
@@ -225,6 +225,7 @@ def proceso(request, ruc, proceso_id):
         "pendientes": len(pendientes_ids),
         "puede_generar": bool(incluidos) and not pendientes_ids,
         "documentos_pdf": documentos_pdf,
+        "catalogo_xml": catalogo_xml_rdep(proceso_obj.anio),
     })
 
 
@@ -355,6 +356,7 @@ def generar(request, ruc, proceso_id):
         return redirect("rdep_proceso", ruc=ruc, proceso_id=proceso_id)
 
     try:
+        catalogo = catalogo_xml_rdep(proceso_obj.anio)
         xml_bytes = generar_xml_rdep(
             str(cliente.ruccedcli),
             proceso_obj.anio,
@@ -401,6 +403,10 @@ def generar(request, ruc, proceso_id):
                 proceso_obj.validaciones = {
                     **(proceso_obj.validaciones or {}),
                     "xml_xsd": "VALIDO",
+                    "catalogo_xml": catalogo["codigo"],
+                    "catalogo_xml_nombre": catalogo["nombre"],
+                    "catalogo_xml_descripcion": catalogo["descripcion"],
+                    "xsd_referencia": "RDEP_2023.xsd; valida los campos comunes y permite los subconjuntos históricos.",
                     "zip": "GENERADO",
                     "generado_en": timezone.now().isoformat(),
                     "trabajadores_emitidos": len(trabajadores),
@@ -410,7 +416,8 @@ def generar(request, ruc, proceso_id):
         except Exception:
             destination.unlink(missing_ok=True)
             raise
-        messages.success(request, "XML generado y validado contra el XSD incorporado. El ZIP está disponible en Documentación RDEP.")
+        catalogo_nombre = catalogo["nombre"]
+        messages.success(request, f"XML del ejercicio {proceso_obj.anio} generado con {catalogo_nombre}. Puedes descargar el XML individual o el ZIP de respaldo. La validación final de presentación debe realizarse con el programa DIMM/RDEP del SRI para el ejercicio correspondiente.")
     except Exception as exc:
         logger.exception("Error al generar XML RDEP proceso %s", proceso_id)
         messages.error(request, f"No se pudo generar el XML: {exc}")
@@ -848,3 +855,26 @@ def descargar_zip(request, ruc, proceso_id):
     if not path.is_file():
         raise Http404("No se encuentra el ZIP generado.")
     return FileResponse(path.open("rb"), as_attachment=True, filename=path.name)
+
+
+def descargar_xml(request, ruc, proceso_id):
+    """Entrega el XML individual contenido en el ZIP generado para el proceso."""
+    if not _admin(request):
+        return redirect("admin_login")
+    cliente, proceso_obj = _get_proceso(ruc, proceso_id)
+    if not proceso_obj.zip_relativo or not proceso_obj.xml_nombre:
+        raise Http404("Este proceso todavía no tiene un XML generado.")
+    path = _data_path(proceso_obj.zip_relativo)
+    if not path.is_file():
+        raise Http404("No se encuentra el ZIP generado.")
+    try:
+        with ZipFile(path, "r") as archive:
+            xml_bytes = archive.read(proceso_obj.xml_nombre)
+    except (KeyError, BadZipFile, OSError) as exc:
+        raise Http404("No se encuentra el XML dentro del ZIP generado.") from exc
+    return FileResponse(
+        BytesIO(xml_bytes),
+        as_attachment=True,
+        filename=proceso_obj.xml_nombre,
+        content_type="application/xml",
+    )
