@@ -41,7 +41,7 @@ def catalogo_xml_rdep(anio):
             "nombre": "Formato RDEP 2022",
             "descripcion": (
                 "Incluye rebaja de impuesto a la renta por gastos personales. "
-                "No incluye los campos estructurales incorporados desde 2023."
+                "Omite el campo de enfermedad catastrófica (no aplicable en 2022) y los campos estructurales incorporados desde 2023."
             ),
         }
     return {
@@ -105,6 +105,8 @@ def generar_xml_rdep(ruc, anio, trabajadores, tipo_empleador="PRIVADO_MIXTO", en
         empleado = etree.SubElement(etree.SubElement(section, "datRetRelDep"), "empleado")
         for field in EMPLOYEE_XML_ORDER:
             if field == "numCargRebGastPers" and anio < 2023:
+                continue
+            if field == "enfcatastro" and anio == 2022:
                 continue
             value = data.get(field)
             if field == "idDiscap" and not str(value or "").strip():
