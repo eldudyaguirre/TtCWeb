@@ -55,6 +55,7 @@ urlpatterns = [
     path('totalcounts/datos-usuario/', admin_views.admin_datos_usuario, name='admin_datos_usuario'),
     path('totalcounts/cambiar-contrasena/', admin_views.admin_cambiar_contrasena, name='admin_cambiar_contrasena'),
     path('totalcounts/workers/', admin_views.admin_workers, name='admin_workers'),
+    path('totalcounts/clientes/<str:ruc>/documentacion/anexos/rdep/iess/<int:job_id>/ver/', iess_rdep_views.ver_informacion, name='iess_rdep_ver'),
     path('totalcounts/clientes/<str:ruc>/documentacion/anexos/rdep/iess/iniciar/', iess_rdep_views.iniciar_consulta, name='iess_rdep_iniciar'),
     path('totalcounts/clientes/<str:ruc>/documentacion/anexos/rdep/procesar/', rdep_views.procesar, name='rdep_procesar'),
     path('totalcounts/clientes/<str:ruc>/documentacion/anexos/rdep/proceso/<int:proceso_id>/', rdep_views.proceso, name='rdep_proceso'),
