@@ -288,6 +288,7 @@ def importar_planillas(path, ruc, anio, salario_basico):
             "nombres": nombres,
             "datos": data,
             "datos_origen": {
+                "nombre_original": grupo["nombre_original"],
                 "filas_iess": grupo["filas"],
                 "dias_acumulados": money_text(dias),
                 "aporte_iess_excel": money_text(grupo["aporte"]),
