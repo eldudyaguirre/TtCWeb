@@ -1,5 +1,6 @@
 """Generador y validador del XML RDEP según el catálogo del ejercicio fiscal."""
 
+from copy import deepcopy
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 import re
@@ -102,8 +103,73 @@ def generar_xml_rdep(ruc, anio, trabajadores, tipo_empleador="PRIVADO_MIXTO", en
     vistos = set()
     for trabajador in trabajadores:
         data = dict(getattr(trabajador, "datos", trabajador))
+        campos_discapacidad_omitidos = set()
+
+        if anio <= 2022:
+            # En los catálogos históricos (2018–2022), 01 significa "No aplica".
+            # El catálogo incorporado en 2023 cambió la codificación: 04 significa "No aplica".
+            condicion = str(data.get("tipoTrabajDiscap") or "").strip()
+            porcentaje = str(data.get("porcentajeDiscap") or "").strip()
+            tipo_id_discapacidad = str(data.get("tipIdDiscap") or "").strip().upper()
+            id_discapacidad = str(data.get("idDiscap") or "").strip()
+            porcentaje_cero = porcentaje in {"", "0", "0.0", "0.00"}
+
+            # Compatibilidad con borradores ya guardados por el generador anterior:
+            # 04 + N + sin identificación + 0% era su representación de "No aplica".
+            if (
+                condicion == "04"
+                and tipo_id_discapacidad == "N"
+                and not id_discapacidad
+                and porcentaje_cero
+            ):
+                condicion = "01"
+                data["tipoTrabajDiscap"] = "01"
+
+            if condicion not in {"01", "02", "03", "04"}:
+                raise ValueError(
+                    f"Trabajador {data.get('idRet', '?')}: condición de discapacidad "
+                    f"{condicion!r} no válida para el ejercicio {anio}."
+                )
+
+            if condicion == "01":
+                # Para "No aplica", el catálogo histórico no solicita estos tres campos.
+                campos_discapacidad_omitidos.update({
+                    "porcentajeDiscap", "tipIdDiscap", "idDiscap"
+                })
+            else:
+                if not porcentaje:
+                    raise ValueError(
+                        f"Trabajador {data.get('idRet', '?')}: registra el porcentaje "
+                        "de discapacidad correspondiente."
+                    )
+                try:
+                    porcentaje_numero = int(porcentaje)
+                except (TypeError, ValueError):
+                    raise ValueError(
+                        f"Trabajador {data.get('idRet', '?')}: el porcentaje de discapacidad "
+                        "debe ser un entero entre 0 y 100."
+                    )
+                if not 0 <= porcentaje_numero <= 100:
+                    raise ValueError(
+                        f"Trabajador {data.get('idRet', '?')}: el porcentaje de discapacidad "
+                        "debe estar entre 0 y 100."
+                    )
+
+                if condicion == "02":
+                    # Discapacidad del propio trabajador: no se identifica a un tercero.
+                    campos_discapacidad_omitidos.update({"tipIdDiscap", "idDiscap"})
+                elif condicion in {"03", "04"}:
+                    if tipo_id_discapacidad not in {"C", "E", "P"} or not id_discapacidad:
+                        raise ValueError(
+                            f"Trabajador {data.get('idRet', '?')}: para la condición "
+                            f"{condicion} debes registrar tipo y número de identificación "
+                            "de la persona con discapacidad."
+                        )
+
         empleado = etree.SubElement(etree.SubElement(section, "datRetRelDep"), "empleado")
         for field in EMPLOYEE_XML_ORDER:
+            if field in campos_discapacidad_omitidos:
+                continue
             if field == "numCargRebGastPers" and anio < 2023:
                 continue
             if field == "enfcatastro" and anio == 2022:
@@ -175,18 +241,48 @@ def generar_xml_rdep(ruc, anio, trabajadores, tipo_empleador="PRIVADO_MIXTO", en
     )
     # El XSD de referencia admite los campos incorporados posteriormente como
     # opcionales, por lo que también permite validar sus subconjuntos históricos.
-    validar_xml_rdep(xml_bytes)
+    validar_xml_rdep(xml_bytes, anio=anio)
     return xml_bytes
 
 
-def validar_xml_rdep(xml_bytes):
-    """Lanza ValueError con el detalle del XSD de referencia si el documento no es válido."""
+def validar_xml_rdep(xml_bytes, anio=None):
+    """
+    Valida la estructura común contra el XSD de referencia 2023.
+
+    Para 2020–2022, el XSD moderno exige algunos campos de discapacidad que el
+    catálogo histórico permite omitir cuando la condición es "No aplica".
+    En esos casos se agregan valores neutrales únicamente a una copia usada
+    para la validación técnica; el XML emitido conserva el formato histórico.
+    """
     schema = _schema()
     try:
-        document = etree.fromstring(xml_bytes, parser=etree.XMLParser(resolve_entities=False, no_network=True))
+        document = etree.fromstring(
+            xml_bytes,
+            parser=etree.XMLParser(resolve_entities=False, no_network=True),
+        )
     except etree.XMLSyntaxError as exc:
         raise ValueError(f"El XML no está bien formado: {exc}") from exc
-    if not schema.validate(document):
+
+    documento_validacion = document
+    if anio is not None and int(anio) <= 2022:
+        documento_validacion = deepcopy(document)
+        for empleado in documento_validacion.xpath(".//empleado"):
+            tipo = empleado.find("tipoTrabajDiscap")
+            if tipo is None:
+                continue
+            porcentaje = empleado.find("porcentajeDiscap")
+            if porcentaje is None:
+                porcentaje = etree.Element("porcentajeDiscap")
+                porcentaje.text = "0"
+                empleado.insert(empleado.index(tipo) + 1, porcentaje)
+
+            tipo_identificacion = empleado.find("tipIdDiscap")
+            if tipo_identificacion is None:
+                tipo_identificacion = etree.Element("tipIdDiscap")
+                tipo_identificacion.text = "N"
+                empleado.insert(empleado.index(porcentaje) + 1, tipo_identificacion)
+
+    if not schema.validate(documento_validacion):
         detalles = "; ".join(str(error) for error in schema.error_log)
-        raise ValueError(f"El XML no cumple el esquema RDEP del SRI: {detalles}")
+        raise ValueError(f"El XML no cumple el esquema RDEP de referencia: {detalles}")
     return True
