@@ -1,11 +1,16 @@
 from decimal import Decimal
 from tempfile import TemporaryDirectory
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
+from django.http import Http404
 from django.test import SimpleTestCase
 from openpyxl import Workbook
 
 from store.services.rdep.importador import clean_identifier, importar_planillas
+from store.iess_rdep_views import _ruta_excel_job
+from store.models.iess_rdep_job import IessRdepJob
 from store.services.rdep.xml import catalogo_xml_rdep, generar_xml_rdep, validar_xml_rdep
 
 
@@ -37,6 +42,10 @@ class RdepImportTests(SimpleTestCase):
         self.assertEqual(employee["datos"]["decimTer"], "166.67")
         self.assertEqual(employee["datos"]["decimCuar"], "55.56")
         self.assertEqual(employee["datos_origen"]["filas_iess"], 2)
+        self.assertEqual(
+            employee["datos_origen"]["nombre_original"],
+            "PEREZ GOMEZ JUAN CARLOS",
+        )
 
     def test_excluye_completamente_al_titular_del_ruc_persona_natural(self):
         with TemporaryDirectory() as temp:
@@ -163,3 +172,43 @@ class RdepImportTests(SimpleTestCase):
         data["tipIdRet"] = "R"
         with self.assertRaises(ValueError):
             generar_xml_rdep("0102487170001", 2020, [data])
+
+
+
+class IessRdepReviewPathTests(SimpleTestCase):
+    def test_resuelve_excel_completado_dentro_del_directorio_del_cliente(self):
+        with TemporaryDirectory() as temp:
+            relative = Path("0102487170001/anexos/rdep/2020/planillas.xlsx")
+            target = Path(temp) / relative
+            target.parent.mkdir(parents=True)
+            target.write_bytes(b"excel")
+
+            job = SimpleNamespace(
+                estado=IessRdepJob.Estado.COMPLETADO,
+                archivo_relativo=relative.as_posix(),
+                cliente_id="0102487170001",
+                anio=2020,
+            )
+
+            with patch("store.iess_rdep_views.data_root", return_value=Path(temp)):
+                self.assertEqual(_ruta_excel_job(job), target.resolve())
+
+    def test_rechaza_archivos_de_otra_carpeta_o_periodo(self):
+        job = SimpleNamespace(
+            estado=IessRdepJob.Estado.COMPLETADO,
+            archivo_relativo="0102487170001/anexos/rdep/2021/planillas.xlsx",
+            cliente_id="0102487170001",
+            anio=2020,
+        )
+        with self.assertRaises(Http404):
+            _ruta_excel_job(job)
+
+    def test_rechaza_consultas_sin_estado_completado(self):
+        job = SimpleNamespace(
+            estado=IessRdepJob.Estado.PROCESANDO,
+            archivo_relativo="0102487170001/anexos/rdep/2020/planillas.xlsx",
+            cliente_id="0102487170001",
+            anio=2020,
+        )
+        with self.assertRaises(Http404):
+            _ruta_excel_job(job)
