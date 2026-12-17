@@ -3962,17 +3962,41 @@ def admin_anexo_archivos(request, ruc, modulo):
 
     from .models.iess_rdep_job import IessRdepJob
     from .models.rdep import RdepProceso
-    trabajos_iess = (
+    def excel_iess_disponible(trabajo):
+        if (
+            trabajo.estado != IessRdepJob.Estado.COMPLETADO
+            or not trabajo.archivo_relativo
+        ):
+            return False
+        try:
+            raiz_datos = data_root().resolve()
+            ruta_excel = (raiz_datos / Path(trabajo.archivo_relativo)).resolve()
+            ruta_excel.relative_to(raiz_datos)
+            return (
+                ruta_excel.suffix.lower() in {'.xls', '.xlsx'}
+                and ruta_excel.is_file()
+            )
+        except (OSError, ValueError):
+            return False
+
+    trabajos_iess = list(
         IessRdepJob.objects.filter(cliente=cliente)
         .order_by('-creado_en')[:8]
     ) if es_rdep else []
-    trabajo_iess_completado = (
-        IessRdepJob.objects.filter(
+    for trabajo in trabajos_iess:
+        trabajo.puede_ver_informacion = excel_iess_disponible(trabajo)
+
+    trabajo_iess_completado = None
+    if es_rdep:
+        trabajos_periodo = IessRdepJob.objects.filter(
             cliente=cliente,
             anio=anio_rdep_seleccionado,
             estado=IessRdepJob.Estado.COMPLETADO,
-        ).exclude(archivo_relativo='').order_by('-creado_en').first()
-    ) if es_rdep else None
+        ).exclude(archivo_relativo='').order_by('-creado_en')
+        trabajo_iess_completado = next(
+            (trabajo for trabajo in trabajos_periodo if excel_iess_disponible(trabajo)),
+            None,
+        )
     proceso_rdep = (
         RdepProceso.objects.filter(
             cliente=cliente,
