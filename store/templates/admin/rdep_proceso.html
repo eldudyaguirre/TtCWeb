@@ -3,7 +3,7 @@
 {% block content %}
 <div class="admin-breadcrumb"><a class="admin-new-client-button admin-back-button" href="{% url 'admin_anexo_archivos' ruc=cliente.ruccedcli modulo='rdep' %}?periodo_rdep={{ proceso.anio }}">← Documentación RDEP</a></div>
 <div class="admin-page-header">
- <div><span class="admin-kicker">RDEP · Ejercicio fiscal {{ proceso.anio }}</span><h1>Revisión de trabajadores</h1><p>{{ cliente.nomclient }} · {{ cliente.ruccedcli }}</p></div>
+ <div><span class="admin-kicker">RDEP · Ejercicio fiscal {{ proceso.anio }} · {{ catalogo_xml.nombre }}</span><h1>Revisión de trabajadores</h1><p>{{ cliente.nomclient }} · {{ cliente.ruccedcli }}</p></div>
  <span class="admin-report-count">{{ trabajadores_incluidos }} trabajadores incluidos</span>
 </div>
 <div class="rdep-panel">
@@ -16,6 +16,7 @@
   <div><small>Salario básico usado</small><strong>$ {{ proceso.salario_basico|floatformat:2 }}</strong></div>
  </div>
  <p class="rdep-note"><strong>Importante:</strong> los valores iniciales se basan en las columnas del consolidado IESS y en las fórmulas de referencia del antiguo módulo VB6. No son una liquidación tributaria definitiva. Verifica remuneraciones adicionales, utilidades, décimos, fondo de reserva, gastos personales, discapacidad, exoneraciones e impuesto causado antes de marcar cada ficha como revisada.</p>
+ <p class="rdep-catalog-note"><strong>Catálogo de exportación:</strong> {{ catalogo_xml.descripcion }} La comprobación automática se realiza con el XSD de referencia 2023; antes de presentar, valida el archivo en el programa DIMM/RDEP del SRI para el ejercicio correspondiente.</p>
  {% if proceso.validaciones.advertencias %}
  <div class="rdep-warning"><strong>Advertencias de importación</strong><ul>{% for item in proceso.validaciones.advertencias %}<li>{{ item }}</li>{% endfor %}</ul></div>
  {% endif %}
@@ -30,7 +31,10 @@
  <div class="rdep-toolbar">
   <div><strong>Fuente:</strong> {{ proceso.fuente_relativa|default:"Excel IESS" }}<br><small>Filas leídas: {{ proceso.validaciones.filas_leidas }} · Grupos: {{ proceso.validaciones.grupos_consolidados }} · SHA-256: {{ proceso.fuente_sha256 }}</small></div>
   {% if proceso.zip_relativo %}
-  <a class="rdep-button secondary" href="{% url 'rdep_descargar_zip' ruc=cliente.ruccedcli proceso_id=proceso.pk %}"><i class="fi fi-rr-download"></i> Descargar ZIP generado</a>
+  <div class="rdep-export-buttons">
+   <a class="rdep-button" href="{% url 'rdep_descargar_xml' ruc=cliente.ruccedcli proceso_id=proceso.pk %}"><i class="fi fi-rr-file-xml"></i> Descargar XML individual</a>
+   <a class="rdep-button secondary" href="{% url 'rdep_descargar_zip' ruc=cliente.ruccedcli proceso_id=proceso.pk %}"><i class="fi fi-rr-download"></i> Descargar ZIP de respaldo</a>
+  </div>
   {% endif %}
  </div>
 </div>
@@ -215,6 +219,8 @@
 .rdep-warning ul{margin:6px 0 0;padding-left:20px}
 .rdep-toolbar,.rdep-table-head{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-top:16px}
 .rdep-toolbar small{color:var(--admin-muted);font-size:10px;overflow-wrap:anywhere}
+.rdep-catalog-note{margin:0 0 14px;padding:11px 13px;border:1px solid var(--admin-border);border-radius:8px;background:#f9fbfc;color:var(--admin-muted);font-size:11px;line-height:1.5}
+.rdep-export-buttons{display:flex;gap:8px;flex-wrap:wrap}
 .rdep-table-head{margin:0 0 16px}
 .rdep-table-head h2{margin:0;font-size:18px}
 .rdep-table-head p{margin:5px 0 0;color:var(--admin-muted);font-size:12px}
