@@ -59,7 +59,7 @@
       <details>
        <summary style="cursor:pointer;color:var(--admin-primary);font-weight:600">Ver detalle de {{ trabajador.identificacion }}</summary>
        <div style="padding:12px 4px;display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px">
-        <div><small>Apellidos y nombres originales</small><div>{{ trabajador.datos_origen.nombre_original|default:"Se normalizaron desde el Excel" }}</div></div>
+        <div><small>Nombre registrado en el Excel</small><div>{{ trabajador.datos_origen.nombre_original|default:"—" }}</div></div>
         <div><small>Clasificación preliminar</small><div>{{ trabajador.datos.rdep_clasificacion }}</div></div>
         <div><small>Décimo tercero preliminar</small><div>$ {{ trabajador.datos.decimTer|floatformat:2 }}</div></div>
         <div><small>Décimo cuarto</small><div>$ {{ trabajador.datos.decimCuar|floatformat:2 }} (sin SBU ingresado)</div></div>
