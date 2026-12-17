@@ -39,6 +39,7 @@
     <label for="id_{{ field.key }}">{{ field.label }}{% if not field.optional %}<span aria-hidden="true"> *</span>{% endif %}</label>
     {% if field.kind == "select" %}
      <select id="id_{{ field.key }}" name="{{ field.key }}" {% if not field.optional %}required{% endif %}>
+      {% if field.optional %}<option value="" {% if not field.value %}selected{% endif %}>No aplica / No registra</option>{% endif %}
       {% for option_value,option_label in field.choices %}<option value="{{ option_value }}" {% if field.value|stringformat:"s" == option_value|stringformat:"s" %}selected{% endif %}>{{ option_label }}</option>{% endfor %}
      </select>
     {% elif field.kind == "text" %}
