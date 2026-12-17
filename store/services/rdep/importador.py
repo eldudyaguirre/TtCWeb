@@ -261,8 +261,8 @@ def importar_planillas(path, ruc, anio, salario_basico):
             # El catálogo 2020–2022 usa 01 = No aplica; desde 2023 usa 04.
             "tipoTrabajDiscap": "01" if anio <= 2022 else "04",
             "porcentajeDiscap": "0",
-            "tipIdDiscap": "" if anio <= 2022 else "N",
-            "idDiscap": "",
+            "tipIdDiscap": "N",
+            "idDiscap": "999" if anio <= 2022 else "",
             "suelSal": money_text(salario), "sobSuelComRemu": "0.00",
             "partUtil": "0.00", "intGrabGen": "0.00", "impRentEmpl": "0.00",
             "decimTer": money_text(decimo_tercero), "decimCuar": money_text(decimo_cuarto),
