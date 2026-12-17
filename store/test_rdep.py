@@ -124,7 +124,8 @@ class RdepImportTests(SimpleTestCase):
         data = resultado_2022["trabajadores"][0]["datos"]
         data_2023 = resultado_2023["trabajadores"][0]["datos"]
         self.assertEqual(data["tipoTrabajDiscap"], "01")
-        self.assertEqual(data["tipIdDiscap"], "")
+        self.assertEqual(data["tipIdDiscap"], "N")
+        self.assertEqual(data["idDiscap"], "999")
         self.assertEqual(data_2023["tipoTrabajDiscap"], "04")
         self.assertEqual(data_2023["tipIdDiscap"], "N")
 
@@ -270,8 +271,8 @@ class RdepLegacyDisabilityCatalogTests(SimpleTestCase):
         xml_bytes = generar_xml_rdep("0102487170001", 2020, [data])
         self.assertIn(b"<tipoTrabajDiscap>02</tipoTrabajDiscap>", xml_bytes)
         self.assertIn(b"<porcentajeDiscap>45</porcentajeDiscap>", xml_bytes)
-        self.assertNotIn(b"<tipIdDiscap>", xml_bytes)
-        self.assertNotIn(b"<idDiscap>", xml_bytes)
+        self.assertIn(b"<tipIdDiscap>N</tipIdDiscap>", xml_bytes)
+        self.assertIn(b"<idDiscap>999</idDiscap>", xml_bytes)
 
     def test_conserva_codigo_historico_04_si_es_familiar_con_discapacidad(self):
         with TemporaryDirectory() as temp:
