@@ -9,7 +9,7 @@ from store.services.rdep.pdf_importador import parsear_documento_rdep_pdf
 
 
 class RdepPdfParserTests(SimpleTestCase):
-    def crear_pdf(self, formulario, periodo, filas, total):
+    def crear_pdf(self, formulario, periodo, filas, total, estado="R"):
         buffer = BytesIO()
         pdf = canvas.Canvas(buffer)
         lineas = [
@@ -21,7 +21,7 @@ class RdepPdfParserTests(SimpleTestCase):
             f"Total General {len(filas)} {total}",
             f"Periodo Reportado: {periodo}",
             "Nota: Proceso Registrado",
-            "Estado Actual: R",
+            f"Estado Actual: {estado}",
         ]
         y = 760
         for linea in lineas:
@@ -92,6 +92,7 @@ class RdepPdfParserTests(SimpleTestCase):
             "01/08/2019-31/07/2020",
             ["1 0101270601 ALVARADO INAMAGUA ANDRES 1918200000100 M 307 0,00 341,11"],
             "341,11",
-        ).replace(b"Estado Actual: R", b"Estado Actual: D")
+            estado="D",
+        )
         with self.assertRaisesMessage(ValueError, "no está en estado Registrado"):
             parsear_documento_rdep_pdf(pdf)
