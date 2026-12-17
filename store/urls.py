@@ -61,6 +61,7 @@ urlpatterns = [
     path('totalcounts/clientes/<str:ruc>/documentacion/anexos/rdep/proceso/<int:proceso_id>/trabajador/<int:trabajador_id>/', rdep_views.trabajador_editar, name='rdep_trabajador_editar'),
     path('totalcounts/clientes/<str:ruc>/documentacion/anexos/rdep/proceso/<int:proceso_id>/generar/', rdep_views.generar, name='rdep_generar'),
     path('totalcounts/clientes/<str:ruc>/documentacion/anexos/rdep/proceso/<int:proceso_id>/descargar/', rdep_views.descargar_zip, name='rdep_descargar_zip'),
+    path('totalcounts/clientes/<str:ruc>/documentacion/anexos/rdep/proceso/<int:proceso_id>/descargar-xml/', rdep_views.descargar_xml, name='rdep_descargar_xml'),
     path('totalcounts/clientes/<str:ruc>/documentacion/anexos/rdep/proceso/<int:proceso_id>/pdf/subir/', rdep_views.subir_pdf, name='rdep_pdf_subir'),
     path('totalcounts/clientes/<str:ruc>/documentacion/anexos/rdep/proceso/<int:proceso_id>/pdf/<int:documento_id>/aplicar/', rdep_views.aplicar_pdf, name='rdep_pdf_aplicar'),
     path('totalcounts/clientes/<str:ruc>/documentacion/anexos/rdep/proceso/<int:proceso_id>/pdf/<int:documento_id>/revertir/', rdep_views.revertir_pdf, name='rdep_pdf_revertir'),
