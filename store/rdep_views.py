@@ -309,7 +309,34 @@ def trabajador_editar(request, ruc, proceso_id, trabajador_id):
             ):
                 continue
             item = dict(field)
-            item["value"] = (trabajador.datos or {}).get(field["key"], "DEPENDENCIA")
+            valor = (trabajador.datos or {}).get(field["key"], "DEPENDENCIA")
+
+            if proceso_obj.anio <= 2022:
+                # Tabla histórica RDEP: 01 No aplica, 02 trabajador,
+                # 03 sustituto y 04 familiar bajo cuidado.
+                if field["key"] == "tipoTrabajDiscap":
+                    tipo_id = str((trabajador.datos or {}).get("tipIdDiscap") or "").upper()
+                    id_discapacidad = str((trabajador.datos or {}).get("idDiscap") or "").strip()
+                    porcentaje = str((trabajador.datos or {}).get("porcentajeDiscap") or "").strip()
+                    if valor == "04" and tipo_id == "N" and not id_discapacidad and porcentaje in {"", "0", "0.0", "0.00"}:
+                        valor = "01"
+                    item["choices"] = [
+                        ("01", "No aplica"),
+                        ("02", "Trabajador con discapacidad"),
+                        ("03", "Sustituto de una persona con discapacidad"),
+                        ("04", "Familiar con discapacidad bajo su cuidado"),
+                    ]
+                elif field["key"] == "tipIdDiscap":
+                    item["choices"] = [
+                        ("C", "Cédula"),
+                        ("E", "Identificación tributaria del exterior"),
+                        ("P", "Pasaporte"),
+                    ]
+                    item["optional"] = True
+                elif field["key"] in {"porcentajeDiscap", "idDiscap"}:
+                    item["optional"] = True
+
+            item["value"] = valor
             prepared.append(item)
         if prepared:
             groups.append({"title": group["title"], "fields": prepared})
