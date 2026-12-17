@@ -223,6 +223,7 @@ class IessRdepReviewPathTests(SimpleTestCase):
             _ruta_excel_job(job)
 
 
+class RdepLegacyDisabilityCatalogTests(SimpleTestCase):
     def test_normaliza_datos_heredados_2020_con_codigo_moderno_no_aplica(self):
         with TemporaryDirectory() as temp:
             path = Path(temp) / "iess.xlsx"
