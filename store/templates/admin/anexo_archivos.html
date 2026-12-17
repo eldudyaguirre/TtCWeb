@@ -17,14 +17,14 @@
   <button type="submit" class="ats-submit"><i class="fi fi-rr-cloud-download"></i> Encolar consulta IESS</button>
  </form>
  {% if trabajos_iess %}
- <div class="ats-table-wrap" style="margin-top:16px"><table class="ats-table"><thead><tr><th>Periodo</th><th>Estado</th><th>Mensaje</th><th>Solicitado</th></tr></thead><tbody>
- {% for job in trabajos_iess %}<tr data-iess-estado="{{ job.estado }}"><td>{{ job.anio }}</td><td>{{ job.get_estado_display }}</td><td>{{ job.mensaje|default:"En espera" }}{% if job.error_detalle %}<small>{{ job.error_detalle }}</small>{% endif %}</td><td>{{ job.creado_en|date:"d/m/Y H:i" }}</td></tr>{% endfor %}
+ <div class="ats-table-wrap" style="margin-top:16px"><table class="ats-table"><thead><tr><th>Periodo</th><th>Estado</th><th>Mensaje</th><th>Solicitado</th><th>Acciones</th></tr></thead><tbody>
+ {% for job in trabajos_iess %}<tr data-iess-estado="{{ job.estado }}"><td>{{ job.anio }}</td><td>{{ job.get_estado_display }}</td><td>{{ job.mensaje|default:"En espera" }}{% if job.error_detalle %}<small>{{ job.error_detalle }}</small>{% endif %}</td><td>{{ job.creado_en|date:"d/m/Y H:i" }}</td><td>{% if job.puede_ver_informacion %}<a class="ats-filter-button" href="{% url 'iess_rdep_ver' ruc=cliente.ruccedcli job_id=job.pk %}" style="display:inline-block;text-decoration:none">Ver información</a>{% else %}<span style="color:var(--admin-muted)">—</span>{% endif %}</td></tr>{% endfor %}
  </tbody></table></div>
  {% endif %}
  {% if trabajo_iess_completado %}
  <div style="margin-top:20px;padding:16px;border:1px solid var(--admin-border);border-radius:10px">
-  <h3 style="margin:0 0 8px">Procesar planillas descargadas</h3>
-  <p style="font-size:12px;color:var(--admin-muted);margin:0 0 14px">El Excel consolidado del IESS para {{ anio_rdep_seleccionado }} está listo. Se agruparán las planillas por identificación y se preparará una ficha editable por trabajador.</p>
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:8px"><h3 style="margin:0">Información del IESS disponible</h3><a class="ats-filter-button" href="{% url 'iess_rdep_ver' ruc=cliente.ruccedcli job_id=trabajo_iess_completado.pk %}" style="text-decoration:none">Ver información cargada</a></div><h3 style="margin:14px 0 8px">Procesar planillas para crear borrador RDEP</h3>
+  <p style="font-size:12px;color:var(--admin-muted);margin:0 0 14px">El Excel consolidado del IESS para {{ anio_rdep_seleccionado }} está listo. Puedes consultar el listado original de trabajadores y el detalle de esta descarga, o procesarlo para preparar fichas editables del RDEP.</p>
   <form method="post" action="{% url 'rdep_procesar' ruc=cliente.ruccedcli %}" style="display:flex;align-items:end;gap:12px;flex-wrap:wrap">
    {% csrf_token %}
    <input type="hidden" name="anio" value="{{ anio_rdep_seleccionado }}">
