@@ -21153,7 +21153,7 @@ def admin_conta(request):
             except (ValueError, RuntimeError) as exc:
                 error = str(exc)
 
-    elif request.method == 'POST' and request.POST.get('accion') in ('sincronizar_compras', 'sincronizar_ventas', 'sincronizar_notas_credito_emitidas', 'sincronizar_notas_credito_recibidas', 'sincronizar_retenciones_recibidas', 'sincronizar_retenciones_emitidas', 'validar_ventas'):
+    elif request.method == 'POST' and request.POST.get('accion') in ('sincronizar_compras', 'sincronizar_ventas', 'sincronizar_notas_credito_emitidas', 'sincronizar_notas_credito_recibidas', 'sincronizar_retenciones_recibidas', 'sincronizar_retenciones_emitidas', 'validar_ventas', 'validar_notas_credito_emitidas'):
         cliente = clientes.filter(ruccedcli=ruc).first()
         if cliente is None:
             error = 'Seleccione un cliente activo válido.'
@@ -21208,6 +21208,14 @@ def admin_conta(request):
                         mes=int(mes),
                     )
                     messages.success(request, 'La sincronización de retenciones emitidas fue iniciada en segundo plano.')
+                elif request.POST.get('accion') == 'validar_notas_credito_emitidas':
+                    resultado = _conta_validar_notas_credito_emitidas(
+                        usuario=usuario,
+                        ruc=str(cliente.ruccedcli).strip(),
+                        anio=int(anio),
+                        mes=int(mes),
+                    )
+                    messages.success(request, 'La validación de notas de crédito emitidas contra el SRI fue iniciada en segundo plano.')
                 else:
                     resultado = _conta_sincronizar_compras(
                         usuario=usuario,
