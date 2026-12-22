@@ -28,6 +28,7 @@ class Cliente(models.Model):
     clavesuper = models.CharField(max_length=255, blank=True, db_column='clavesuper')
     iessdomestica = models.CharField(max_length=255, blank=True, db_column='iessdomestica')
     datiess = models.CharField(max_length=255, blank=True, db_column='datiess')
+    automatizado = models.BooleanField(default=False, db_column='automatizado')
     acceso_ttcweb = models.BooleanField(default=False, db_column='acceso_ttcweb')
     activo = models.BooleanField(default=False, db_column='activo')
     salcuenta = models.FloatField(default=0, db_column='salcuenta')
