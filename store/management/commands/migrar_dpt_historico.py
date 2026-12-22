@@ -44,10 +44,10 @@ class Command(BaseCommand):
             raise ValueError(f"Identificación inválida: {identificacion!r}.")
         if tipo_ident not in {"C", "R"}:
             raise ValueError(f"tipoIdent no reconocido: {tipo_ident!r}.")
-        if (tipo_ident == "C" and len(identificacion) != 10) or (
-            tipo_ident == "R" and len(identificacion) != 13
-        ):
-            raise ValueError("La longitud de numIdent no coincide con tipoIdent.")
+        # En algunos XML históricos tipoIdent no coincide con la longitud
+        # de numIdent. La identificación numérica es la clave de archivo y se
+        # valida contra clientes en handle; no se descarta el documento por
+        # esta inconsistencia del catálogo del XML.
         anio = int(anio_texto)
         if not 2000 <= anio <= 2100:
             raise ValueError(f"Año inválido: {anio}.")
