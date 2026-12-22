@@ -7,6 +7,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
+from django.db import transaction
 
 from store.models import Cliente
 from store.services.archivos.storage import data_root
@@ -81,6 +82,8 @@ class Command(BaseCommand):
         identicos = 0
         conflictos = 0
         listos = 0
+        clientes_a_crear = set()
+        clientes_creados = 0
 
         for xml in xmls:
             try:
@@ -104,15 +107,11 @@ class Command(BaseCommand):
                 })
                 continue
 
-            if not Cliente.objects.filter(ruccedcli=str(identificacion)).exists():
-                omitidas += 1
-                filas.append({
-                    "identificacion": identificacion, "tipo_ident": tipo_ident,
-                    "anio": anio, "archivo_origen": str(xml), "archivo_destino": "",
-                    "estado": "CLIENTE_NO_ENCONTRADO",
-                    "detalle": "No existe Cliente.ruccedcli igual a numIdent; no se copia para evitar documentos invisibles o mal asignados.",
-                })
-                continue
+            cliente_existe = Cliente.objects.filter(ruccedcli=str(identificacion)).exists()
+            nombre_declarante = (ET.parse(xml).getroot().findtext("nombre") or "").strip()
+
+            if not cliente_existe:
+                clientes_a_crear.add((identificacion, nombre_declarante))
 
             clave = (identificacion, anio)
             if clave in declaraciones:
@@ -149,6 +148,31 @@ class Command(BaseCommand):
                 continue
 
             listos += 1
+            if not cliente_existe:
+                estado_cliente = "CLIENTE_A_CREAR" if not ejecutar else "CLIENTE_CREADO"
+                detalle_cliente = (
+                    "Se creará el cliente con el nombre del XML; inactivo, sin acceso y saldo cero."
+                )
+                filas.append({
+                    "identificacion": identificacion, "tipo_ident": tipo_ident,
+                    "anio": anio, "archivo_origen": str(xml),
+                    "archivo_destino": str(destino), "estado": estado_cliente,
+                    "detalle": detalle_cliente,
+                })
+                if ejecutar:
+                    with transaction.atomic():
+                        _, creado = Cliente.objects.get_or_create(
+                            ruccedcli=str(identificacion),
+                            defaults={
+                                "nomclient": nombre_declarante,
+                                "activo": False,
+                                "acceso_ttcweb": False,
+                                "salcuenta": 0,
+                            },
+                        )
+                    if creado:
+                        clientes_creados += 1
+
             for fuente in fuentes:
                 destino_archivo = destino / fuente.name
                 if destino_archivo.exists():
@@ -184,6 +208,8 @@ class Command(BaseCommand):
             f"\n{'MIGRACIÓN' if ejecutar else 'SIMULACIÓN'} DPT finalizada.\n"
             f"XML revisados: {len(xmls)}\n"
             f"Declaraciones listas: {listos}\n"
+            f"Clientes nuevos creados: {clientes_creados}\n"
+            f"Clientes nuevos previstos: {len(clientes_a_crear) if not ejecutar else 0}\n"
             f"Archivos copiados: {copiados}\n"
             f"Archivos idénticos existentes: {identicos}\n"
             f"Conflictos: {conflictos}\n"
