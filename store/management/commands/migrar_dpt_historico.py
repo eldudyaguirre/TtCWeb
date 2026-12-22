@@ -158,6 +158,7 @@ class Command(BaseCommand):
                             ruccedcli=str(identificacion),
                             defaults={
                                 "nomclient": nombre_declarante,
+                                "automatizado": False,
                                 "activo": False,
                                 "acceso_ttcweb": False,
                                 "salcuenta": 0,
