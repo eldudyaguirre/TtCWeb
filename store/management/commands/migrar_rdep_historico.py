@@ -131,7 +131,16 @@ class Command(BaseCommand):
                 destination = root / ruc / "anexos" / "rdep" / str(year)
                 plan, collision = [], []
                 for source in files:
-                    target = destination / source.relative_to(client_folder)
+                    relative = source.relative_to(client_folder)
+                    # Algunas carpetas antiguas contienen una subcarpeta cuyo nombre
+                    # es el RUC detectado. Esa carpeta es solo un contenedor: se
+                    # integran sus archivos en la carpeta anual del cliente para que
+                    # el módulo RDEP actual pueda listarlos directamente.
+                    if relative.parts and relative.parts[0] == ruc:
+                        relative = Path(*relative.parts[1:])
+                    if not relative.parts:
+                        continue
+                    target = destination / relative
                     if target.exists():
                         try:
                             same = target.is_file() and source.stat().st_size == target.stat().st_size and sha256(source) == sha256(target)
