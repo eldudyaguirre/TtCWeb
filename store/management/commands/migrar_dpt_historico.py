@@ -113,17 +113,10 @@ class Command(BaseCommand):
             if not cliente_existe:
                 clientes_a_crear.add((identificacion, nombre_declarante))
 
-            clave = (identificacion, anio)
-            if clave in declaraciones:
-                conflictos += 1
-                filas.append({
-                    "identificacion": identificacion, "tipo_ident": tipo_ident,
-                    "anio": anio, "archivo_origen": str(xml), "archivo_destino": "",
-                    "estado": "DECLARACION_DUPLICADA",
-                    "detalle": f"Ya existe otro XML para esta identificación y año: {declaraciones[clave]}",
-                })
-                continue
-            declaraciones[clave] = str(xml)
+            # Se permiten varias declaraciones para el mismo titular y año.
+            # Pueden ser declaraciones sustitutivas, recargas u otras versiones.
+            # Cada archivo se conserva con su nombre original; las colisiones reales
+            # en el destino se detectan mediante SHA-256 más abajo.
 
             destino = destino_raiz / identificacion / "anexos" / "dpt" / str(anio)
             zip_origen = xml.with_suffix(".zip")
